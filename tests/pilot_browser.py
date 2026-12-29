@@ -19,8 +19,9 @@ def main():
             sock.bind(("127.0.0.1", 0))
             url = f"http://127.0.0.1:{sock.getsockname()[1]}"
         env["RELAY_TEST_URL"] = url
+        options = ["--split"] if os.getenv("RELAY_TEST_SPLIT") == "1" else []
         server = subprocess.Popen(
-            [sys.executable, "-m", "tests.pilot_browser", "start", "--port", url.split(":")[-1]],
+            [sys.executable, "-m", "tests.pilot_browser", "start", "--port", url.split(":")[-1], *options],
             env=env,
         )
         try:

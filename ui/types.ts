@@ -82,9 +82,13 @@ export type Run = {
   time: number;
   planner: string;
   intent: string;
+  status?: "completed" | "clarification" | "failed" | "timed_out" | "cancelled";
+  duration_ms?: number;
+  tool_attempts?: number;
   trace: { node: string; detail: string; ms: number }[];
   proposal?: Item[];
   evidence?: { code: string; title: string; body: string }[];
+  inventory?: { name: string; storage: string; color: string; stock: number }[] | null;
 };
 export type Data = {
   staff: { name: string; role: string; permissions: string[]; restricted: boolean; auth?: string };

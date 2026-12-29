@@ -5,8 +5,11 @@ import asyncio
 import json
 import os
 import secrets
+import socket
 import sys
 from pathlib import Path
+
+from relay.service_auth import COMMERCE_TOKEN_ENV, COPILOT_TOKEN_ENV
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = ROOT / ".relay" / "demo"
@@ -27,25 +30,28 @@ def staff():
     return path.read_text()
 
 
-async def launch(pg, port):
-    import socket
-
-    from temporalio.testing import WorkflowEnvironment
-
+def available_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        provider_port = sock.getsockname()[1]
+        return sock.getsockname()[1]
+
+
+async def launch(pg, port, *, split=False):
+    from temporalio.testing import WorkflowEnvironment
+
+    provider_port = available_port()
     tools = ROOT / ".relay" / "test-tools"
     tools.mkdir(exist_ok=True)
     async with await WorkflowEnvironment.start_local(
         download_dest_dir=str(tools), dev_server_database_filename=str(HOME / "temporal.db")
     ) as temporal:
+        dsn = pg.get_uri()
         common = {
             **os.environ,
             "RELAY_STORE_ID": "014",
             "RELAY_MODE": "postgres",
-            "RETAIL_DATABASE_URL": pg.get_uri(),
-            "RELAY_POSTGRES_DSN": pg.get_uri(),
+            "RETAIL_DATABASE_URL": dsn,
+            "RELAY_POSTGRES_DSN": dsn,
             "RELAY_TEMPORAL_ADDRESS": temporal.client.service_client.config.target_host,
         }
         token = secrets.token_urlsafe(32)
@@ -66,29 +72,42 @@ async def launch(pg, port):
                 )
             )
 
+        async def start_api(factory, api_port, env):
+            await start("uvicorn", [factory, "--factory", "--host", "127.0.0.1", "--port", str(api_port)], env)
+
         try:
-            await start(
-                "uvicorn",
-                [
-                    "relay.integrations.provider:factory",
-                    "--factory",
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    str(provider_port),
-                ],
+            await start_api(
+                "relay.integrations.provider:factory", provider_port,
                 {**os.environ, **provider},
             )
             await start("relay.workflows.worker", [], {**common, **worker})
             if os.getenv("RELAY_KAFKA_BOOTSTRAP"):
                 await start("relay.events.publisher", [], common)
-            await start(
-                "uvicorn",
-                ["webapp:factory", "--factory", "--host", "127.0.0.1", "--port", str(port)],
-                {**common, **({} if os.getenv("RELAY_OIDC_ISSUER") else {"RELAY_USERS": staff()})},
-            )
-            print(f"Relay enterprise demo at http://127.0.0.1:{port}", flush=True)
-            if os.getenv("RELAY_OIDC_ISSUER"):
+            if split:
+                copilot_port = available_port()
+                credentials = {
+                    name: secrets.token_urlsafe(32) for name in (COMMERCE_TOKEN_ENV, COPILOT_TOKEN_ENV)
+                }
+                copilot_env = {
+                    key: value for key, value in os.environ.items()
+                    if not key.startswith(("RELAY_", "RETAIL_", "PG"))
+                }
+                if url := os.getenv("RELAY_OLLAMA_URL"):
+                    copilot_env["RELAY_OLLAMA_URL"] = url
+                await start_api(
+                    "relay.copilot.api:factory", copilot_port,
+                    {
+                        **copilot_env, **credentials,
+                        "RELAY_COMMERCE_URL": f"http://127.0.0.1:{port}",
+                        "RELAY_COPILOT_DB": str(HOME / "copilot.sqlite3"),
+                    },
+                )
+                common.update(credentials, RELAY_COPILOT_URL=f"http://127.0.0.1:{copilot_port}")
+            uses_oidc = bool(os.getenv("RELAY_OIDC_ISSUER"))
+            web_env = common if uses_oidc else {**common, "RELAY_USERS": staff()}
+            await start_api("webapp:factory", port, web_env)
+            print(f"Relay {'split-service' if split else 'enterprise'} demo at http://127.0.0.1:{port}", flush=True)
+            if uses_oidc:
                 print("Sign in with your identity provider.", flush=True)
             else:
                 print("Staff passwords are in .relay/demo/staff.json.", flush=True)
@@ -113,6 +132,7 @@ def main():
     parser.add_argument("account", nargs="?", default="AC-1001")
     parser.add_argument("--port", type=int, default=8019)
     parser.add_argument("--env-file", type=Path, help="Load local settings from this dotenv file")
+    parser.add_argument("--split", action="store_true", help="Run Copilot in a separate service")
     args = parser.parse_args()
     if args.env_file:
         from dotenv import load_dotenv
@@ -130,7 +150,7 @@ def main():
 
             print(issue(Store(dsn=pg.get_uri(), store_id="014"), args.account))
         else:
-            asyncio.run(launch(pg, args.port))
+            asyncio.run(launch(pg, args.port, split=args.split))
     except KeyboardInterrupt:
         pass
     finally:

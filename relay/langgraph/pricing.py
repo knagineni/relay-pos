@@ -1,184 +1,153 @@
-"""Build and compare candidate carts within the customer's constraints."""
-
-import re
+"""Compare carts with the POS and render the final verified quote."""
 
 from relay.pos.models import Item
 from relay.pos.pricing import money
 
-from .routing import deal_intent
+from .plan import SalesPlan
 
 
-def preference(text, devices):
-    t = text.lower()
-    gb = re.search(r"(\d+)\s*gb\b", t)
-    budget = re.search(
-        r"(?:below|under|at most|no more than|budget(?: of)?|maximum|up to|less than)\s*\$?([0-9]+(?:\.[0-9]{1,2})?)",
-        t,
+def cap_for(plan, current_bill):
+    cap = plan.maximum_monthly_cents
+    if plan.lower_bill:
+        return min(current_bill - 1, cap) if cap is not None else current_bill - 1
+    return cap
+
+
+def candidates(plan, catalog, current):
+    devices = catalog["devices"]
+    offers = catalog["offers"]
+    eligible = sorted(
+        (sku for sku, device in devices.items() if device["stock"] and
+         (plan.device is None or plan.device == sku)),
+        key=lambda sku: devices[sku]["price"],
     )
-    cap = round(float(budget[1]) * 100) if budget else None
-    if budget and budget[0].startswith(("below", "under", "less")):
-        cap -= 1
-    sku = next((k for k, d in devices.items() if d["name"].lower() in t), None)
-    return (int(gb[1]) if gb else 0), cap, sku
+    multi = plan.actions == ("upgrade", "add")
+    if multi and not plan.own_device:
+        eligible = [sku for sku in eligible if devices[sku]["stock"] >= 2]
+    if plan.actions == ("deal",):
+        choices = [("plan", "own")] if not plan.device else []
+        choices.extend(("upgrade", sku) for sku in eligible[:1])
+    elif plan.actions == ("plan",):
+        choices = [("plan", "own")]
+    elif plan.actions == ("add",) and plan.own_device:
+        choices = [("add", "own")]
+    else:
+        choices = [(plan.actions[0], sku) for sku in eligible]
 
-
-async def compare_carts(s, request, call, trace):
-    text = request.question
-    c = s["customer"]
-    catalog = s["catalog"]
-    dev = catalog["devices"]
-    action = s["intent"]
-    if action == "inventory":
-        return {
-            "reply": " • ".join(
-                d["name"] + " — " + str(d["stock"]) + " available"
-                for d in dev.values()
-                if d["stock"] is not None
-            )
-        }
-    if c["locked"]:
-        return {"reply": "This account is locked. No change proposed."}
-    cur = next((line for line in c["lines"] if line["id"] == request.line), None)
-    if len(re.findall(r"\badd\b", text, re.IGNORECASE)) and re.search(
-        "upgrade", text, re.IGNORECASE
-    ):
-        action = "add"
-    if action != "add" and not cur:
-        return {"reply": "Select a line first or ask to add a new line."}
-    minimum, cap, sku = preference(text, dev)
-    if re.search(r"lower|reduce|cheaper|less than my|save", text, re.IGNORECASE):
-        cap = min(cap if cap is not None else c["bill"], c["bill"] - 1)
-    own = action == "plan" or re.search(r"byod|own (phone|device)", text, re.IGNORECASE)
-    choices = [k for k, v in dev.items() if v["stock"] and (not sku or sku == k)]
-    if action == "deal" and sku:
-        action = "upgrade"
-    if action != "deal" and not own and not choices:
-        return {"reply": "That phone is out of stock. Select a different model."}
-    multi = action == "add" and "upgrade" in text.lower()
-    wants_trade = bool(re.search(r"trade[ -]?in", text, re.IGNORECASE))
-    if multi and not cur:
-        return {"reply": "Select the existing line to upgrade first."}
-    if multi and not choices:
-        return {"reply": "No upgrade device is available."}
-    eligible = sorted(choices, key=lambda k: dev[k]["price"])
-    if multi and not own:
-        eligible = [k for k in eligible if dev[k]["stock"] >= 2]
-        if not eligible:
-            return {
-                "reply": "Two matching devices are unavailable. Try bringing your own phone for the new line."
-            }
-    trace("Selection", f"{len(eligible)} models meet stock constraints")
-    trade = (
-        "good" if action == "upgrade" and re.search("trade[ -]?in", text, re.IGNORECASE) else "none"
-    )
-    promo = (action == "add" and "PROMO-1025" in catalog["offers"]) or (
-        trade != "none" and "PROMO-1024" in catalog["offers"]
-    )
-    options = []
-    models = ["own"] if own and not multi else eligible
-    if action == "deal":
-        # Device installments increase with retail price. Compare the lowest
-        # in-stock price on each plan against keeping the current phone.
-        models = ["own", *eligible[:1]]
-    for model in models:
-        change = action
-        if action == "deal":
-            change = "plan" if model == "own" else "upgrade"
-        for name, plan in catalog["plans"].items():
-            if plan["gb"] < minimum or (change == "plan" and name == cur["plan"]):
+    for action, sku in choices:
+        for name, allowance in catalog["plans"].items():
+            if allowance["gb"] < plan.minimum_gb or (plan.requested_plan and name != plan.requested_plan):
                 continue
-            rows = [
-                Item(
-                    action=change,
-                    line="" if action == "add" else cur["id"],
-                    sku="own" if own else model,
-                    plan=name,
-                    trade=trade,
-                    promo=promo,
-                ).model_dump()
-            ]
+            if action == "plan" and name == current["plan"]:
+                continue
+            trade = plan.trade if action == "upgrade" else "none"
+            promo = (
+                (action == "add" and "PROMO-1025" in offers)
+                or (trade != "none" and "PROMO-1024" in offers)
+            )
+            cart = [Item(
+                action=action, line="" if action == "add" else plan.line,
+                sku=sku, plan=name, trade=trade, promo=promo,
+            ).model_dump()]
             if multi:
-                rows.insert(
-                    0,
-                    Item(
-                        action="upgrade",
-                        line=cur["id"],
-                        sku=model,
-                        plan=name,
-                        trade="good" if wants_trade else "none",
-                        promo=wants_trade and "PROMO-1024" in catalog["offers"],
-                    ).model_dump(),
-                )
-            options.append(rows)
-    options = options[:9]
-    trace("Pricing", f"Comparing {len(options)} candidate carts")
-    valid = []
+                cart.append(Item(
+                    action="add", sku="own" if plan.own_device else sku, plan=name,
+                    promo="PROMO-1025" in offers,
+                ).model_dump())
+            yield cart
+
+
+async def compare_carts(state, plan: SalesPlan, call, trace):
+    customer = state["customer"]
+    catalog = state["catalog"]
+    current = next((line for line in customer["lines"] if line["id"] == plan.line), None)
+    carts = list(candidates(plan, catalog, current))[:9]
+    capacity = 2 if plan.actions == ("upgrade", "add") and not plan.own_device else 1
+    substitution = bool(
+        not carts and "upgrade" in plan.actions and plan.device
+        and (catalog["devices"][plan.device]["stock"] or 0) < capacity
+    )
+    if substitution:
+        carts = list(candidates(plan.model_copy(update={"device": None}), catalog, current))[:9]
+    trace("Pricing", f"Comparing {len(carts)} candidate carts")
+    if not carts:
+        return {
+            "reply": "No available device and plan match those choices. "
+            "Try a different device or data allowance."
+        }
+
+    priced = []
     error = ""
-    for items in options:
-        result = await call("preview_cart", items=items)
+    for cart in carts:
+        result = await call("preview_cart", items=cart)
         if "error" in result:
             error = result["error"]
-            continue
-        quote = result["quote"]
-        if cap is None or quote["monthly"] <= cap:
-            valid.append((quote["monthly"], items, quote["due"]))
-    is_deal = deal_intent(text) and action in ("plan", "deal", "upgrade")
-    plans = catalog["plans"]
-    if is_deal and action != "upgrade":
-        current_gb = plans[cur["plan"]]["gb"]
+        else:
+            quote = result["quote"]
+            priced.append((quote["monthly"], quote["due"], cart))
+    priced.sort(key=lambda option: option[:2])
+    cap = cap_for(plan, customer["bill"])
+    valid = [option for option in priced if cap is None or option[0] <= cap]
+
+    if plan.compare_deal and plan.actions in (("plan",), ("deal",)):
+        current_gb = catalog["plans"][current["plan"]]["gb"]
         if (
-            current_gb >= minimum
-            and (cap is None or c["bill"] <= cap)
-            and all(c["bill"] <= row[0] for row in valid)
+            current_gb >= plan.minimum_gb
+            and plan.requested_plan in (None, current["plan"])
+            and (cap is None or customer["bill"] <= cap)
+            and all(customer["bill"] <= option[0] for option in valid)
         ):
             return {
-                "reply": f"Keep {cur['plan']} ({current_gb} GB). Your current account "
-                f"total of {money(c['bill'])}/mo is already the lowest price I found."
+                "reply": f"Keep {current['plan']} ({current_gb} GB). Your current account "
+                f"total of {money(customer['bill'])}/mo is already the lowest price I found."
             }
     if not valid:
-        return {
-            "reply": error
-            or "No eligible cart meets those constraints. Try a higher monthly limit or a smaller data allowance."
-        }
-    cost, items, due = min(valid, key=lambda x: (x[0], x[2]))
-    if is_deal:
-        current_gb = plans[cur["plan"]]["gb"]
+        if priced:
+            return {"over_budget": priced[0][2]}
+        return {"reply": error or "No eligible cart is available. Try a different device or plan."}
 
-        def describe(row):
-            monthly, cart, upfront = row
-            item = cart[0]
-            model = dev[item["sku"]]["name"] if item["sku"] != "own" else cur["device"]
-            gb = plans[item["plan"]]["gb"]
-            return (f"{model} on {item['plan']} ({gb} GB) for {money(monthly)}/mo "
-                    f"with {money(upfront)} due today")
+    selected = valid[0][2]
+    if substitution:
+        return {"suggested_cart": selected}
+    alternative = None
+    if plan.compare_deal and plan.actions == ("deal",) and selected[0]["action"] == "plan":
+        alternative = next((cart for _, _, cart in valid if cart[0]["action"] == "upgrade"), None)
+    return {"proposal": selected, "alternative": alternative, "compared_monthly": valid[0][0]}
 
-        delta = c["bill"] - cost
-        comparison = "Your monthly bill stays the same."
+
+def describe(quote, plans):
+    rows = " + ".join(
+        f"{row['device']} on {row['plan']} ({plans[row['plan']]['gb']} GB)"
+        for row in quote["rows"]
+    )
+    return f"{rows} for {money(quote['monthly'])}/mo with {money(quote['due'])} due today"
+
+
+def verified_reply(quote, plans, plan, customer, alternative=None, *, changed=False):
+    reply = []
+    if plan.compare_deal and plan.line:
+        current = next(line for line in customer["lines"] if line["id"] == plan.line)
+        gb = plans[current["plan"]]["gb"]
+        reply.append(f"Your account is {money(quote['before'])}/mo with {gb} GB on this line.")
+        label = "The verified option is" if changed else "The lowest monthly option I found is"
+        reply.append(f"{label} {describe(quote, plans)}.")
+        delta = quote["before"] - quote["monthly"]
         if delta > 0:
-            comparison = f"You save {money(delta)}/mo."
+            reply.append(f"You save {money(delta)}/mo.")
         elif delta < 0:
-            comparison = f"You pay {money(-delta)}/mo more."
-        reply = [
-            f"Your account is {money(c['bill'])}/mo with {current_gb} GB on this line.",
-            f"The lowest monthly option is {describe((cost, items, due))}.",
-            comparison,
-        ]
-        if action == "deal" and items[0]["action"] == "plan":
-            upgrades = [row for row in valid if row[1][0]["action"] == "upgrade"]
-            if upgrades:
-                reply.append(f"For a new phone, consider {describe(min(upgrades, key=lambda row: row[0]))}.")
-        if trade != "none":
-            reply.append("Assumes a good-condition trade-in.")
-        reply.append("Account totals are before taxes. Review the proposed cart before checkout.")
-        return {"reply": " ".join(reply), "proposal": items}
-    desc = " + ".join(i["plan"] + " · " + dev[i["sku"]]["name"] for i in items)
-    return {
-        "reply": f"{desc}. Account total {money(cost)}/mo and {money(due)} due today before taxes. "
-        + (
-            "Assumes a good-condition trade-in. "
-            if any(i["trade"] != "none" for i in items)
-            else ""
-        )
-        + "Review the proposed cart before checkout.",
-        "proposal": items,
-    }
+            reply.append(f"You pay {money(-delta)}/mo more.")
+        else:
+            reply.append("Your monthly bill stays the same.")
+        if alternative:
+            reply.append(f"For a new phone, consider {describe(alternative, plans)}.")
+    else:
+        reply.append(f"{describe(quote, plans)}.")
+    if changed:
+        reply.append("The price changed during verification. These are the latest amounts.")
+    if plan.trade != "none" and any(row["trade"] != "none" for row in quote["rows"]):
+        reply.append(f"Assumes a {plan.trade}-condition trade-in.")
+    if any(row["installment"] or row["credit"] for row in quote["rows"]):
+        reply.append(f"Device payments and credits are estimated over {quote['months']} months. "
+                     f"After that, service is {money(quote['after'])}/mo.")
+    reply.append("Account totals exclude taxes. Review the proposed cart before checkout.")
+    return " ".join(reply)

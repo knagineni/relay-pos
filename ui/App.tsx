@@ -24,6 +24,7 @@ const newSaleKey = () =>
   ).join("");
 export function App() {
   const proposal = useRef<{ run: string; items: string } | null>(null);
+  const copilotLine = useRef<{ account: string; line: string } | null>(null);
   const [data, setData] = useState<Data | null>(null),
     [tab, setTab] = useState(0),
     [pendingAccount, setPendingAccount] = useState(""),
@@ -61,8 +62,8 @@ export function App() {
   const requestKey = useRef(""),
     lastCart = useRef(""),
     seq = useRef(0);
-  const reload = async () => {
-    const r = await api<Data>("store");
+  const reload = async (account = customerId) => {
+    const r = await api<Data>(account === "AC-1001" ? "store" : "store?account=" + encodeURIComponent(account));
     setData(r);
     return r;
   };
@@ -175,6 +176,7 @@ export function App() {
     data.staff.permissions.includes("assist") && data.engine !== "Disabled" && !customer.masked;
   const pick = (nextCustomer: Customer) => {
     proposal.current = null;
+    copilotLine.current = null;
     setCustomerId(nextCustomer.id);
     setScenario("normal");
     setExtra([]);
@@ -265,12 +267,12 @@ export function App() {
       await api("assist", {
         account: target?.account || customerId,
         sale: target?.id || null,
-        line,
+        line: copilotLine.current?.account === customerId ? copilotLine.current.line : "",
         question: text,
         previous_run: target ? undefined : runs[0]?.id,
         gemma,
       });
-      await reload();
+      await reload(target?.account || customerId);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -315,7 +317,10 @@ export function App() {
     proposal.current = { run, items: JSON.stringify(rows) };
     setExtra(rows.slice(0, -1));
     setActive(rows[rows.length - 1]);
-    if (rows[0].line) setLine(rows[0].line);
+    if (rows[0].line) {
+      setLine(rows[0].line);
+      copilotLine.current = { account: customerId, line: rows[0].line };
+    }
     setScenario("normal");
     setTab(0);
     close();
@@ -356,7 +361,10 @@ export function App() {
                   active={active}
                   action={action}
                   update={update}
-                  setLine={setLine}
+                  setLine={(selected) => {
+                    setLine(selected);
+                    copilotLine.current = { account: customerId, line: selected };
+                  }}
                 />
                 <SaleSummary
                   extra={extra}

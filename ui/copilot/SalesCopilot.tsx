@@ -1,6 +1,7 @@
 import { ArrowRight, Send } from "lucide-react";
 import type { Customer, Item, Run } from "../types";
 import { Trace } from "./Trace";
+import { InventoryTable } from "./InventoryTable";
 
 export function SalesCopilot({
   customer,
@@ -79,11 +80,12 @@ export function SalesCopilot({
         ))}
       </div>
       {thinking && <p>Checking {question}…</p>}
-      {runs.map((r) => (
+      {runs.map((r, index) => (
         <section className="answer" key={r.id}>
           <strong>{r.question}</strong>
           <p>{r.reply}</p>
-          {canSell && !!r.proposal?.length && (
+          <InventoryTable items={r.inventory} />
+          {index === 0 && canSell && !!r.proposal?.length && (
             <button
               className="primary"
               disabled={thinking}

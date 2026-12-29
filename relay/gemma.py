@@ -1,18 +1,35 @@
 """Local Ollama requests for routing and cited policy answers."""
 
 import json
+import os
 import threading
 import urllib.request
+from contextlib import contextmanager
 
 MODEL = "gemma4:e4b-it-qat"
 CHAT_LOCK = threading.Lock()
-INTENTS = ["upgrade", "add", "plan", "bill", "policy", "inventory", "support", "eligibility"]
+INTENTS = ["upgrade", "add", "plan", "deal", "bill", "policy", "inventory", "support", "eligibility", "out_of_scope"]
+
+
+def endpoint(path):
+    return os.getenv("RELAY_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/") + path
+
+
+@contextmanager
+def chat(request):
+    if not CHAT_LOCK.acquire(blocking=False):
+        raise OSError("The local model is busy")
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            yield response
+    finally:
+        CHAT_LOCK.release()
 
 
 def installed():
     """Check the local library without loading the model into memory."""
     try:
-        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=2) as response:
+        with urllib.request.urlopen(endpoint("/api/tags"), timeout=2) as response:
             return any(item["name"] == MODEL for item in json.load(response)["models"])
     except (OSError, ValueError, TypeError, KeyError):
         return False
@@ -32,18 +49,20 @@ def gemma_intent(question):
         "messages": [
             {
                 "role": "system",
-                "content": "Route this synthetic retail request. Choose one intent only. No actions.",
+                "content": "Classify a wireless retail request. Choose out_of_scope for other topics. "
+                "Choose deal for a broad comparison and add for a combined upgrade and new line. "
+                "Return only the intent.",
             },
             {"role": "user", "content": question},
         ],
         "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 350},
     }
     req = urllib.request.Request(
-        "http://127.0.0.1:11434/api/chat",
+        endpoint("/api/chat"),
         json.dumps(body).encode(),
         {"Content-Type": "application/json"},
     )
-    with CHAT_LOCK, urllib.request.urlopen(req, timeout=90) as res:
+    with chat(req) as res:
         val = json.loads(json.load(res)["message"]["content"])["intent"]
     if val not in INTENTS:
         raise ValueError("Unsupported intent")
@@ -85,11 +104,11 @@ def explain(result):
         ],
     }
     request = urllib.request.Request(
-        "http://127.0.0.1:11434/api/chat",
+        endpoint("/api/chat"),
         json.dumps(payload).encode(),
         {"Content-Type": "application/json"},
     )
-    with CHAT_LOCK, urllib.request.urlopen(request, timeout=120) as response:
+    with chat(request) as response:
         answer = json.loads(json.load(response)["message"]["content"])
     if (
         not isinstance(answer, dict)

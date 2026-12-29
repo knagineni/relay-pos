@@ -1,0 +1,118 @@
+name: relay-services
+
+x-commerce-image: &commerce-image
+  image: relay-commerce:local
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile.enterprise
+
+x-ledger: &ledger
+  RELAY_POSTGRES_DSN: "host=database dbname=relay user=relay"
+  PGPASSWORD: "${PGPASSWORD:?Set a database password}"
+  RELAY_STORE_ID: "${RELAY_STORE_ID:-014}"
+
+x-copilot-auth: &copilot-auth
+  RELAY_COMMERCE_TO_COPILOT_TOKEN: "${RELAY_COMMERCE_TO_COPILOT_TOKEN:?Set the Commerce service token}"
+  RELAY_COPILOT_TO_COMMERCE_TOKEN: "${RELAY_COPILOT_TO_COMMERCE_TOKEN:?Set the Copilot service token}"
+
+x-provider: &provider
+  RELAY_MULESOFT_OPERATIONS_URL: "${RELAY_MULESOFT_OPERATIONS_URL:-}"
+  RELAY_MULESOFT_TOKEN: "${RELAY_MULESOFT_TOKEN:-}"
+
+services:
+  gateway:
+    image: caddy:2-alpine
+    ports: ["127.0.0.1:${RELAY_GATEWAY_PORT:-8026}:8080"]
+    volumes: ["./Caddyfile.services:/etc/caddy/Caddyfile:ro"]
+    networks: [front]
+    depends_on: [commerce]
+    restart: unless-stopped
+  commerce:
+    <<: *commerce-image
+    environment:
+      <<: [*ledger, *copilot-auth, *provider]
+      RETAIL_DATABASE_URL: "host=database dbname=relay user=relay"
+      RELAY_MODE: "${RELAY_MODE:-preview}"
+      RELAY_INTERNAL_HOST: commerce
+      RELAY_PUBLIC_URL: "${RELAY_PUBLIC_URL:-}"
+      RELAY_HOST: "${RELAY_HOST:-}"
+      RELAY_SESSION_SECRET: "${RELAY_SESSION_SECRET:-}"
+      RELAY_OIDC_ISSUER: "${RELAY_OIDC_ISSUER:-}"
+      RELAY_OIDC_CLIENT_ID: "${RELAY_OIDC_CLIENT_ID:-}"
+      RELAY_OIDC_CLIENT_SECRET: "${RELAY_OIDC_CLIENT_SECRET:-}"
+      RELAY_OIDC_PROVIDER_LOGOUT: "${RELAY_OIDC_PROVIDER_LOGOUT:-0}"
+      RELAY_USERS: "${RELAY_USERS:-}"
+      RELAY_COPILOT_URL: "http://copilot:8018"
+      RELAY_OLLAMA_URL: "${RELAY_OLLAMA_URL:-http://127.0.0.1:11434}"
+      RELAY_TEMPORAL_ADDRESS: "${RELAY_TEMPORAL_ADDRESS:-}"
+    volumes: ["embeddings:/home/relay/.cache"]
+    depends_on:
+      database:
+        condition: service_healthy
+    networks: [front, agent, data]
+    restart: unless-stopped
+  copilot:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.copilot
+    environment:
+      <<: *copilot-auth
+      RELAY_COMMERCE_URL: "http://commerce:8018"
+      RELAY_OLLAMA_URL: "${RELAY_OLLAMA_URL:-http://127.0.0.1:11434}"
+    volumes: ["runs:/data"]
+    networks: [agent]
+    restart: unless-stopped
+  database:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: "${PGPASSWORD:?Set a database password}"
+      POSTGRES_DB: relay
+    volumes: ["ledger:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relay -d relay"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+    restart: unless-stopped
+  checkout-worker:
+    <<: *commerce-image
+    profiles: [workflows]
+    command: ["python", "-m", "relay.workflows.worker"]
+    environment:
+      <<: [*ledger, *provider]
+      RELAY_TEMPORAL_ADDRESS: "${RELAY_TEMPORAL_ADDRESS:-}"
+    depends_on:
+      database:
+        condition: service_healthy
+    networks: [data]
+    restart: unless-stopped
+  kafka-publisher:
+    <<: *commerce-image
+    profiles: [events]
+    command: ["python", "-m", "relay.events.publisher"]
+    environment:
+      <<: *ledger
+      RELAY_KAFKA_BOOTSTRAP: "${RELAY_KAFKA_BOOTSTRAP:-}"
+      RELAY_KAFKA_TOPIC: "${RELAY_KAFKA_TOPIC:-relay.sales.v1}"
+      RELAY_KAFKA_SECURITY_PROTOCOL: "${RELAY_KAFKA_SECURITY_PROTOCOL:-SASL_SSL}"
+      RELAY_KAFKA_SASL_MECHANISM: "${RELAY_KAFKA_SASL_MECHANISM:-SCRAM-SHA-512}"
+      RELAY_KAFKA_USERNAME: "${RELAY_KAFKA_USERNAME:-}"
+      RELAY_KAFKA_PASSWORD: "${RELAY_KAFKA_PASSWORD:-}"
+      RELAY_KAFKA_ALLOW_PLAINTEXT: "${RELAY_KAFKA_ALLOW_PLAINTEXT:-0}"
+    depends_on:
+      database:
+        condition: service_healthy
+    networks: [data]
+    restart: unless-stopped
+
+networks:
+  front:
+  agent:
+  data:
+
+volumes:
+  ledger:
+  runs:
+  embeddings:

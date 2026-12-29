@@ -18,7 +18,7 @@ If this workspace already has `.relay/full-local/compose.yaml` and `relay.env` i
 
 ```text
 docker compose -f .relay/full-local/compose.yaml up -d
-python -m relay.demo start --env-file .relay/full-local/relay.env
+python -m relay.demo start --split --env-file .relay/full-local/relay.env
 ```
 
 Open [localhost:8019](http://127.0.0.1:8019) and sign in through Keycloak as `manager` using the password in `.relay/full-local/staff.json`. Select **Sign out** and confirm in Keycloak to switch staff accounts. Run `ollama serve` in a separate terminal to use local Gemma and see its logs.
@@ -80,7 +80,19 @@ Checkout writes an outbox row in the same database transaction as its audit even
 
 These are synthetic outcomes. The [capability inventory](capabilities.md) lists unimplemented carrier and production features.
 
+## Sales copilot workflow
+
+Try “Upgrade my line, add a line for my daughter, and keep the entire account under $150.” On an account with several lines, specify the line ID or choose it in the sale form. The copilot can ask which line to use or whether a budget applies to the whole account. Reply in the same copilot panel to keep the other constraints. The previous plan is available for ten minutes to the same staff member on the same account.
+
+The graph compares up to nine carts using read-only MCP tools. It checks the selected cart again in the POS and uses that quote for monthly and upfront totals. The answer includes applicable account and offer guidance by policy ID. A substitute device needs confirmation. An option above budget stays informational. Before saving a copilot proposal, Relay checks the verified account version, pricing rules and quote again. Staff still review and approve checkout.
+
+Graph execution has a 30-second deadline and up to 18 tool attempts. Each tool attempt has 2.5 seconds, with one retry for a timeout if the run has room. Gemma calls have eight seconds each. The copilot can continue with rules or retrieved policy text when Gemma is unavailable. Activity records outcomes, elapsed time, and tool attempts, including failed, timed-out, and cancelled runs. Enable OTLP to export run measurements as API span attributes. Local traces retain synthetic prompts, so use fictional data.
+
+Run `python -m unittest tests.test_copilot_workflow` to check clarification, quote accuracy, account isolation, stale proposals, and failure handling. CI runs these cases in the Python suite. They check synthetic workflows and simulate model outages, so validate quality with your approved model and policies before rolling the copilot out to staff.
+
 ## Run services separately
+
+For Commerce and Copilot as separate services behind a gateway, see the [microservices guide](microservices.md).
 
 Install `requirements/enterprise.txt` for keyword search, or `requirements.txt` for BGE and pgvector. Build the UI with `npm ci && npm run build`. Run commands from the repository root.
 

@@ -249,7 +249,9 @@ class Copilot(Base,unittest.IsolatedAsyncioTestCase):
         with patch('urllib.request.urlopen',return_value=io.BytesIO(json.dumps(result).encode())):
             r=await self.ask("phones",gemma=True)
             self.assertEqual(r["planner"],"Gemma 4")
-            self.assertIn("Aero",r["reply"])
+            self.assertEqual(r["inventory"][0]["name"], "Aero 12")
+            self.assertEqual(r["inventory"][0]["stock"], 12)
+            self.assertEqual(r["inventory"][-1]["stock"], 0)
         with patch('urllib.request.urlopen',side_effect=OSError()):
             r=await self.ask("ACT-502",gemma=True)
             self.assertIn("unavailable",r["planner"])

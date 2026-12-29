@@ -8,6 +8,7 @@ Relay POS is a **synthetic wireless sales demo**. Accounts, prices, inventory, p
 | --- | --- | --- |
 | Local preview | Sales, checkout, orders, support, rule-based copilot and keyword policy search | `python app.py --mode preview` |
 | Local pilot | Staff roles, customer codes, PostgreSQL and Temporal recovery | `python -m relay.demo start` |
+| Microservices pilot | Separate Commerce and Copilot with optional Keycloak, Kafka and MuleSoft | [Run Relay as microservices](docs/microservices.md) |
 | Public web preview | Interactive preview on a free Render URL | [Deploy on Render](#deploy-a-public-preview) |
 
 The web preview does **not** run local Gemma, semantic BGE search or the Temporal pilot. Its SQLite data resets when Render restarts it.
@@ -46,6 +47,8 @@ Only approval can trigger a synthetic charge. Aero Mini is intentionally out of 
 
 Start Ollama, or run `ollama serve` in a separate terminal to see its logs. Run `ollama pull gemma4:e4b-it-qat`, reload Relay, and open **Sales copilot**. Relay selects **Use Gemma 4** when it detects the model. The answer trace shows which planner handled the request. [Ollama](https://ollama.com)
 
+The copilot can ask for a missing line or budget detail, compare carts, and verify totals before you load a proposal. [Workflow and evaluation guide](docs/enterprise.md#sales-copilot-workflow)
+
 ## Run the local enterprise pilot
 
 ```text
@@ -64,6 +67,8 @@ python -m relay.demo code AC-1001
 Enter the code under **Verify account**. The code expires after five minutes. This pilot runs PostgreSQL, Temporal, BGE policy search and a synthetic payment and provisioning provider. Follow the [pilot walkthrough](docs/enterprise.md) for a full transaction and recovery.
 
 Relay can also connect to **Keycloak** for staff sign-in and **Kafka** for sales events. [Enterprise guide](docs/enterprise.md#identity-provider-and-kafka)
+
+Add `--split` to launch Copilot separately. Use the [microservices guide](docs/microservices.md) for the container gateway, separate services and MuleSoft sandbox setup.
 
 ## Deploy a public preview
 
@@ -99,7 +104,7 @@ The private Compose demo needs `RELAY_HOST`, `RELAY_PASSWORD` and `PGPASSWORD` s
 | [relay/langgraph/](relay/langgraph/) and [relay/mcp/](relay/mcp/) | Read-only copilot workflow and tools |
 | [relay/knowledge/](relay/knowledge/) | Policy search and embeddings |
 | [relay/workflows/](relay/workflows/) | Local checkout and Temporal worker |
-| [relay/integrations/](relay/integrations/) | Synthetic provider |
+| [relay/integrations/](relay/integrations/) | Synthetic provider and MuleSoft sandbox adapter |
 | [docs/capabilities.md](docs/capabilities.md) | Implemented and deferred capabilities |
 
 The preview is for demonstration, not real payments or customer data. A production rollout needs authorized integrations, identity, security and operational review.

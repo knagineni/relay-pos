@@ -42,7 +42,7 @@ class Access:
 
             self.oidc = OIDC(store.store_id)
         self.basic = HTTPBasic(auto_error=False)
-        self.users = json.loads(os.getenv("RELAY_USERS", "{}"))
+        self.users = json.loads(os.getenv("RELAY_USERS") or "{}")
         if self.oidc and (self.users or os.getenv("RELAY_PASSWORD")):
             raise RuntimeError("Use OIDC or local staff credentials, not both")
         self.restricted = bool(self.users or self.oidc)
@@ -134,7 +134,9 @@ class Access:
             else:
                 c.update(name=c["name"][:1] + "•••", lines=[], locked=False, masked=True)
         snapshot["sales"] = [s for s in snapshot["sales"] if s["account"] == account]
-        snapshot["traces"] = [r for r in snapshot["traces"] if r["account"] == account]
+        snapshot["traces"] = [
+            r for r in snapshot["traces"] if r["account"] == account and r.get("actor") == person.name
+        ]
         ids = {s["id"] for s in snapshot["sales"]}
         snapshot["events"] = [e for e in snapshot["events"] if e["sale"] in ids]
         return snapshot

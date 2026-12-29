@@ -63,7 +63,8 @@ async def knowledge(s, request, call, trace):
             "DECLINED": ("ORD-202", "Payment rejected. No charge was posted."),
             "STALE": ("ORD-201", "Account data changed. Rebuild the quote."),
         }
-        term, reason = mappings.get(order["state"], ("ORD-203", order["events"][-1]["note"]))
+        last_note = order["events"][-1]["note"] if order["events"] else "No order events recorded."
+        term, reason = mappings.get(order["state"], ("ORD-203", last_note))
         if "ACTIVATION_PENDING" in steps and order["state"] == "COMPLETE":
             term, reason = (
                 "ACT-502",
@@ -102,10 +103,13 @@ async def knowledge(s, request, call, trace):
     )
     if request.gemma and not diagnosis and s["planner"] == "Gemma 4" and evidence:
         try:
-            answer = await asyncio.to_thread(explain, r)
+            async with asyncio.timeout(8):
+                answer = await asyncio.to_thread(explain, r)
             if answer:
                 msg = answer["answer"] + " [" + ", ".join(answer["sources"]) + "]"
                 trace("Knowledge", "Gemma summary with checked source IDs")
+            else:
+                trace("Knowledge", "Gemma returned no cited answer. Showing the retrieved policy.")
         except (OSError, TypeError, ValueError, KeyError):
             trace("Knowledge", "Using retrieved article text")
     return {"reply": diagnosis or msg, "evidence": evidence}

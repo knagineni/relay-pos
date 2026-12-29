@@ -4,14 +4,23 @@ import re
 
 from relay.knowledge.index import CODE, trade_in_question
 
+POLICY_PREFIXES = {"act", "bill", "ord", "promo", "upg"}
+RETAIL_CONTEXT = re.compile(
+    r"\b(?:wireless|e-?sim|phone plans?|device upgrades?|upgrades?|trade[ -]?in|"
+    r"orders?|receipts?|checkout|activation|provisioning|monthly bill|"
+    r"store inventory|stock levels?|promotions?|carrier|BYOD)\b", re.IGNORECASE,
+)
+
 
 def asks_for_policy(text):
     """Protect explicit lookups and informational trade-in questions from cart routing."""
     t = text.lower()
-    if any(prefix != "ac" for prefix, _ in CODE.findall(t)) or re.search(
-        r"\b(?:policy|policies|terms and conditions)\b", t
-    ):
+    if any(prefix in POLICY_PREFIXES for prefix, _ in CODE.findall(t)):
         return True
+    if re.search(r"\b(?:policy|policies|terms and conditions)\b", t):
+        return bool(RETAIL_CONTEXT.search(t) or re.search(
+            r"\b(?:show|list|find|search|lookup|review) (?:relay |retail |store )?policies\b", t,
+        ))
     return bool(
         re.search(r"\b(?:can i|can we|how|what|does|do you|could i)\b", t)
         and trade_in_question(t)
@@ -31,7 +40,16 @@ def deal_intent(text):
         return "plan"
     if re.search(r"\b(?:upgrades?|phones?|handsets?|devices?|trade[ -]?in)\b", t):
         return "upgrade"
-    return "plan" if re.search(r"\bplans?\b", t) else "deal"
+    if re.search(r"\b(?:wireless|data|monthly bill|plans?)\b|\b\d+\s*gb\b", t):
+        return "plan" if re.search(r"\bplans?\b", t) else "deal"
+    if re.fullmatch(
+        r"(?:(?:what is|what's|show me|find me) )?(?:(?:a|the) )?"
+        r"(?:good deal|best deal|best value|best price|best bang for my buck)"
+        r"(?: (?:with \d+\s*gb|(?:under|below|at most) \$\d+(?:\.\d{1,2})?))?",
+        t.strip().rstrip("?.!"),
+    ):
+        return "deal"
+    return None
 
 
 def classify(text):
@@ -50,26 +68,27 @@ def classify(text):
         return "policy"
     if deal := deal_intent(t):
         return deal
-    if re.search(
-        r"failed|diagnose|receipt|timeout|timed out|order status|activation|troubleshoot|stuck|support",
-        t,
+    if re.search(r"\b(?:receipt|order status|activation|provisioning|e-?sim)\b", t) or (
+        RETAIL_CONTEXT.search(t) and re.search(r"\b(?:failed|diagnose|timeout|timed out|troubleshoot|stuck|support)\b", t)
     ):
         return "support"
-    if re.search(r"eligible|eligibility|locked|qualify|can i upgrade", t):
+    if re.search(r"\b(?:eligible|eligibility|account locked|qualify|can i upgrade)\b", t):
         return "eligibility"
-    if re.search(r"policy|how do|why|promotion|rules|what if", t):
+    if re.search(r"\b(?:how do|why|promotion|rules|what if)\b", t) and RETAIL_CONTEXT.search(t):
         return "policy"
-    if re.search(r"in stock|inventory|stock level|available phones|devices available", t):
+    if re.search(r"\b(?:in stock|inventory|stock levels?|available phones|devices available)\b", t) or t in {"phones", "devices"}:
         return "inventory"
-    if re.search(r"add .*line|new line|activate .*line", t):
+    if re.search(r"\b(?:add .*line|new (?:wireless )?line|activate .*line)\b", t):
         return "add"
-    if re.search(r"upgrade|new phone|replace|trade.in", t):
+    if re.search(r"\b(?:upgrade|new phone|replace .*phone|trade[ -]?in)\b", t):
         return "upgrade"
-    if re.search(r"cheaper|lower|change .*plan|save|switch|compare|best plan|recommend", t):
+    if re.search(r"\b(?:cheaper|lower|change|save|switch|compare|best|recommend)\b", t) and re.search(
+        r"\b(?:wireless|phone|mobile|data|plan|bill)\b", t,
+    ):
         return "plan"
-    if re.search(r"bill|paying|how much|current plan|spend", t):
+    if re.search(r"\b(?:my bill|monthly bill|bill for|billing|current plan)\b", t) or t == "bill":
         return "bill"
-    return "policy"
+    return "out_of_scope"
 
 
 def route(s):

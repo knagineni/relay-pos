@@ -102,7 +102,7 @@ class Store(Database):
             )
         return sale
 
-    def quote(self, draft, key=None, *, actor="preview", run=None):
+    def quote(self, draft, key=None, *, actor="preview", run=None, proposal_record=None):
         with self.tx(write=bool(key)) as con:
             if key:
                 old = con.execute("SELECT detail FROM sales WHERE id=?", (key,)).fetchone()
@@ -124,11 +124,22 @@ class Store(Database):
                 record = con.execute(
                     "SELECT detail FROM traces WHERE id=? AND customer=?", (run, c["id"])
                 ).fetchone()
-                if (
-                    not record
-                    or json.loads(record[0]).get("proposal") != draft.model_dump()["items"]
-                ):
+                proposal = json.loads(record[0]) if record else proposal_record or {}
+                if proposal and (proposal.get("id") != run or proposal.get("account") != draft.account):
+                    raise Invalid("Proposal no longer matches the selected account.")
+                if proposal.get("proposal") != draft.model_dump()["items"]:
                     raise Invalid("Proposal no longer matches the selected cart.")
+                if proposal.get("actor", actor) != actor:
+                    raise Invalid("Proposal belongs to a different staff member.")
+                verified = proposal.get("transaction") or {}
+                if proposal.get("workflow_version") and (
+                    verified.get("customer_version") != q["customer_version"]
+                    or verified.get("rules") != q["rules"]
+                    or verified.get("estimated_monthly_cents") != q["monthly"]
+                    or verified.get("due_today_cents") != q["due"]
+                    or verified.get("breakdown") != q["rows"]
+                ):
+                    raise Invalid("The verified proposal changed. Ask the copilot for a fresh quote.")
             sale = {
                 "id": key,
                 "correlation": uid("TX"),

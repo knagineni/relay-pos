@@ -1,6 +1,7 @@
 import type { Run, Audit } from "../types";
 import { stamp, state } from "../format";
 import { Trace } from "../copilot/Trace";
+import { InventoryTable } from "../copilot/InventoryTable";
 
 export function ActivityLog({
   events,
@@ -32,6 +33,7 @@ export function ActivityLog({
               </small>
               <h3>{r.question}</h3>
               <p>{r.reply}</p>
+              <InventoryTable items={r.inventory} />
               <Trace run={r} />
             </div>
           ))

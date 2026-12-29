@@ -4,36 +4,43 @@ import os
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from relay.copilot.contract import TOOLS_PREFIX
 from relay.pos.models import Invalid
 from relay.pos.store import Store
 from relay.security.access import Access
+from relay.service_auth import copilot_tokens
 
-from . import assets, policies, sales
+from . import assets, copilot_tools, policies, sales
 
 
 def create_app(index, store=None):
     api = FastAPI(title="Relay POS", version="1.0", redoc_url=None)
-    api.add_middleware(
-        TrustedHostMiddleware,
-        allowed_hosts=[
-            "localhost",
-            "127.0.0.1",
-            "testserver",
-            os.getenv("RELAY_HOST")
-            or os.getenv("RENDER_EXTERNAL_HOSTNAME")
-            or urlsplit(os.getenv("RELAY_PUBLIC_URL", "")).hostname
-            or "localhost",
-        ],
+    public_host = (
+        os.getenv("RELAY_HOST")
+        or os.getenv("RENDER_EXTERNAL_HOSTNAME")
+        or urlsplit(os.getenv("RELAY_PUBLIC_URL", "")).hostname
     )
+    hosts = ["localhost", "127.0.0.1", "testserver"]
+    hosts.extend(host for host in (public_host, os.getenv("RELAY_INTERNAL_HOST")) if host)
+    api.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     store = store or Store()
     access = Access(store)
+    remote = None
+    if url := os.getenv("RELAY_COPILOT_URL"):
+        from relay.copilot.client import CopilotClient
+
+        commerce_token, copilot_token = copilot_tokens()
+        remote = CopilotClient(url, commerce_token)
+        copilot_tools.attach(api, index, store, access, copilot_token)
 
     @api.middleware("http")
     async def guard(request: Request, call_next):
+        if remote and request.url.path.startswith(TOOLS_PREFIX):
+            return await call_next(request)
         if access.oidc and access.oidc.local and (
             not request.client
             or request.client.host != "127.0.0.1"
@@ -46,8 +53,6 @@ def create_app(index, store=None):
         if not actor:
             if access.oidc:
                 if request.url.path == "/":
-                    from fastapi.responses import RedirectResponse
-
                     target = "/auth/signed-out" if request.session.get("relay_signed_out") else "/auth/login"
                     return RedirectResponse(target, status_code=303, headers={"Cache-Control": "no-store"})
                 return PlainTextResponse(
@@ -73,7 +78,7 @@ def create_app(index, store=None):
     async def invalid(request, err):
         return JSONResponse({"detail": str(err)}, status_code=409)
 
-    sales.attach(api, index, store, access)
+    sales.attach(api, index, store, access, remote=remote)
     policies.attach(api, index)
     assets.attach(api)
     if access.oidc:

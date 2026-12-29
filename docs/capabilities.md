@@ -20,4 +20,4 @@ The copilot cannot approve, retry or charge an order. A changed quote requires f
 2. Compare catalog, pricing and eligibility using read-only requests and certified test data.
 3. Add write operations only after parity tests, recovery drills, audit review and performance checks pass.
 
-See the [pilot guide](enterprise.md) for the local walkthrough and service setup. Proposed components such as Keycloak, Kafka, GPU inference and GitOps deployment are outside this repository.
+See the [pilot guide](enterprise.md) for the local walkthrough and the [microservices guide](microservices.md) for deployment. Relay supports Keycloak, Kafka, optional Ollama inference, and a MuleSoft sandbox adapter. The separate services connect to those external systems through configuration.

@@ -86,6 +86,10 @@ def invoke(con, sale, action):
         amount=sale["quote"]["due"],
         scenario=sale["draft"]["scenario"],
     )
+    if endpoint := os.getenv("RELAY_MULESOFT_OPERATIONS_URL"):
+        from .mulesoft import invoke as invoke_mulesoft
+
+        return invoke_mulesoft(endpoint, op)
     endpoint = os.getenv("RELAY_PROVIDER_URL")
     if not endpoint:
         return execute(con, op)

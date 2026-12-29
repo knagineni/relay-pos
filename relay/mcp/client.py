@@ -13,9 +13,13 @@ from .server import server_for
 
 @asynccontextmanager
 async def tool_session(store, index, account, trace):
-    async with create_connected_server_and_client_session(
-        server_for(store, index, account, planner=True)
-    ) as session:
+    async with connected_tools(server_for(store, index, account, planner=True), trace) as call:
+        yield call
+
+
+@asynccontextmanager
+async def connected_tools(server, trace):
+    async with create_connected_server_and_client_session(server) as session:
         available = {t.name for t in (await session.list_tools()).tools}
 
         async def call(name, **kwargs):

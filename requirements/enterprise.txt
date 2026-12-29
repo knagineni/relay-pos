@@ -1,0 +1,5 @@
+-r core.txt
+psycopg[binary]>=3.2,<4
+temporalio>=1.12,<2
+opentelemetry-sdk>=1.30,<2
+opentelemetry-exporter-otlp-proto-http>=1.30,<2

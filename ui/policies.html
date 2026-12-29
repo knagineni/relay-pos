@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relay · Retail policy search</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#122f34;--muted:#536b70;--line:#d9e4e2;--teal:#076c63;--pale:#e4f5ef}
+body{margin:0;background:#f4f7f6;color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main,.bar{max-width:1160px;width:92%;margin:auto}header{background:white;border-bottom:1px solid var(--line)}
+.bar,.brand,form,.controls,.status,.row,.actions{display:flex;align-items:center;gap:12px}
+.bar,.row{justify-content:space-between}.bar{height:70px}.brand{font-size:22px;letter-spacing:-1px;font-weight:750}
+.brand small{font-weight:500;border-left:1px solid var(--line);padding-left:16px;margin-left:6px}
+small,.status,.controls,.examples,footer{color:var(--muted);font-size:13px;letter-spacing:0}
+.status:before{content:"";width:8px;height:8px;border-radius:50%;background:#218a64;box-shadow:0 0 0 4px #e3f6ee}
+main{padding:36px 0 30px}h1,h2,h3,p{margin:0}h1{font-size:clamp(29px,4vw,39px);letter-spacing:-1.5px;line-height:1.25;margin-bottom:8px}
+h2{font-size:25px;letter-spacing:-.65px;line-height:1.22;margin:20px 0 12px}h3{font-size:16px}
+.lead{color:var(--muted);font-size:16px}form{background:white;border:1px solid #b8ceca;padding:7px 8px 7px 19px;border-radius:14px;box-shadow:0 3px 9px #1e463d08;margin:22px 0 14px}
+form:focus-within{outline:2px solid #269584}button,input,select{color:inherit;font:inherit}button,select,input[type=checkbox]{cursor:pointer}
+input[type=search]{background:none;outline:none;border:none;min-width:0;flex:1;font-size:17px;height:44px}
+button{background:none;border:none;padding:0}.primary{background:var(--teal);color:white;font-weight:600;border-radius:9px;padding:11px 26px}.primary:hover{background:#034f48}
+.controls,.examples,.actions{flex-wrap:wrap}.controls{gap:18px}.controls label{display:inline-flex;align-items:center;gap:7px;font-weight:500}
+select,input[type=date]{padding:6px 9px;border:1px solid var(--line);background:white;border-radius:7px;color:var(--ink);min-width:0}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--teal)}.controls label:last-child{margin-left:auto}
+.examples{display:flex;align-items:baseline;margin:15px 0 26px;gap:16px}.examples button{color:var(--teal);border-bottom:1px dotted #76a69f}
+.examples button:hover{color:#0a3633}#state{color:var(--muted);font-size:13px;min-height:22px;margin:12px 0}
+.grid{display:grid;grid-template-columns:36% 1fr;gap:22px;align-items:start}
+#hits{display:grid;gap:10px}.hit,article,.summary{background:white;border:1px solid var(--line);border-radius:14px}
+.hit{display:block;text-align:left;width:100%;padding:16px 19px}.hit:hover{border-color:#73a59b}
+.hit strong{display:block;line-height:1.35;font-size:16px}.hit small{display:flex;gap:12px;align-items:center;margin-bottom:8px}
+.hit[aria-pressed=true]{background:#e4f4ee;border-color:#168575;box-shadow:inset 3px 0 #168575}
+code,.eyebrow{font:600 12px ui-monospace,Menlo,monospace;letter-spacing:.4px;color:var(--teal)}
+article{padding:26px 30px;min-height:310px}.pill{padding:4px 10px;border-radius:6px;background:var(--pale);color:var(--teal);font-size:13px}
+.body{font-size:17px;line-height:1.7;max-width:67ch;color:#294749}.meta{margin:20px 0 8px;color:var(--muted);font-size:13px}
+.trace{display:flex;gap:9px;flex-wrap:wrap;padding-top:12px}.trace span{border-radius:6px;padding:5px 9px;background:#eef2f3;font-size:13px;color:#314d55}
+.rule{border-top:1px solid var(--line);margin:21px 0 17px}
+.summary{background:#f1edfc;border-color:#dfd6f6;margin:15px 0;padding:19px;color:#43376c}.summary p{margin:6px 0}
+footer{margin-top:27px;padding-top:16px;border-top:1px solid var(--line)}[hidden]{display:none!important}
+@media(max-width:760px){main{padding-top:22px}.grid{grid-template-columns:1fr;gap:14px}.brand small{display:none}.controls{gap:8px}.controls label:last-child{margin-left:0}
+.hit{padding:11px 14px}article{padding:18px}.examples{gap:6px 14px}.primary{padding:10px 12px}form{gap:6px;padding-left:10px}input[type=search]{font-size:15px}.status{font-size:12px}.lead{font-size:14px}.bar{height:60px}}
+</style>
+<header><div class="bar"><div class="brand"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#086e63"/><g stroke-width="3.5" fill="none" stroke-linecap="round"><path d="M10 25V11h11a5 5 0 0 1 0 10h-4" stroke="white"/><path d="M18 21l6 6" stroke="#9fe2c6"/></g></svg>Relay<small>Wireless retail lab</small></div><div class="status" id="mode">Connecting locally</div></div></header>
+<main>
+<h1>Policy search</h1><p class="lead">Find a checkout procedure, look up an error code or check an offer’s terms.</p>
+<form id="search"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#5c7977" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
+<input id="query" aria-label="Search question" type="search" required maxlength="500" value="What if checkout times out?" placeholder="Ask a question or enter a code">
+<button class="primary">Search</button></form>
+<div class="controls"><label>Topic<select id="topic"><option value="">All topics</option></select></label><label>Store<select id="region"><option value="EAST">East</option><option value="WEST">West</option></select></label>
+<label>As of<input id="date" type="date"></label><label><input type="checkbox" id="gemma">Summarize with Gemma</label></div>
+<div class="examples">Try<button>Trade-in credit</button><button>ACT-502</button><button>Changed quote</button><button>PROMO-1025</button></div>
+<div id="summary" class="summary" hidden></div><div id="state" aria-live="polite"></div>
+<div class="grid"><section id="hits" aria-label="Matched policies"></section><article id="doc" hidden></article></div>
+<footer id="foot">Synthetic policies only. No connection to live accounts or AT&amp;T systems.</footer>
+</main>
+<script>
+const $=s=>document.querySelector(s)
+function node(tag,txt,cls){let e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;return e}
+let request=0, docs=[]
+const date=new Date()
+$('#date').value=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,10)
+function display(i){
+ const d=docs[i], a=$('#doc');a.hidden=false;a.replaceChildren()
+ document.querySelectorAll('.hit').forEach((h,k)=>h.setAttribute('aria-pressed',k===i?'true':'false'))
+ const r=node('div','','row');r.append(node('span',d.topic,'pill'),node('code',d.code));a.append(r,node('h2',d.title),node('p',d.body,'body'))
+ let scope=d.region==='ALL'?'All stores':d.region==='WEST'?'West stores':'East stores'
+ a.append(node('div',scope+(d.end==='9999-12-31'?' · No scheduled expiry':' · '+d.start+' through '+d.end),'meta'),node('div','','rule'),node('div','WHY THIS MATCHED','eyebrow'))
+ const tags=node('div','','trace')
+ if(d.exact)tags.append(node('span','Exact policy code'))
+ if(d.keyword_rank)tags.append(node('span','Keyword #'+d.keyword_rank))
+ if(d.semantic_rank)tags.append(node('span','Semantic #'+d.semantic_rank),node('span','Cosine '+d.cosine.toFixed(3)))
+ if(d.rrf && d.cosine!=null)tags.append(node('span','RRF '+d.rrf.toFixed(4)))
+ a.append(tags)
+}
+async function run(){
+ const n=++request;$('#state').textContent='Searching local policies…';$('#hits').replaceChildren();$('#doc').hidden=true;$('#summary').hidden=true
+ const data={query:$('#query').value,region:$('#region').value,topic:$('#topic').value,on:$('#date').value||null,gemma:$('#gemma').checked}
+ try{
+ const resp=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ if(!resp.ok)throw Error('Check your question, filters and local server.')
+ const res=await resp.json();if(n!==request)return
+ docs=res.results
+ $('#state').textContent=(res.unavailable.length?'Unavailable for these filters or unknown: '+res.unavailable.join(', ')+'. ':'')+(docs.length?docs.length+' result'+(docs.length>1?'s':'')+' · '+res.elapsed_ms+' ms retrieval':'No matches. Try another topic, store, date or question.')
+ if(res.summary||res.notice){const box=$('#summary');box.hidden=false;box.replaceChildren(node('h3','Gemma · Draft summary'),node('p',res.notice||res.summary.answer));if(res.summary)box.append(node('small','Sources · '+res.summary.sources.join(', ')))}
+ docs.forEach((d,i)=>{const h=node('button','','hit'), t=node('small','');t.append(node('code',d.code),node('span',d.topic));h.append(t,node('strong',d.title));h.onclick=()=>{display(i);if(innerWidth<=760)$('#doc').scrollIntoView({behavior:'smooth'})};$('#hits').append(h)})
+ if(docs.length)display(0)
+ }catch(e){if(n===request)$('#state').textContent=e.message}
+}
+$('#search').onsubmit=e=>{e.preventDefault();run()}
+document.querySelectorAll('.examples button').forEach(b=>b.onclick=()=>{$('#query').value=b.textContent;$('#topic').value='';run()})
+document.querySelectorAll('.controls input,.controls select').forEach(e=>e.onchange=run)
+fetch('/api/info').then(r=>r.json()).then(i=>{$('#mode').textContent={postgres:'BGE + PostgreSQL',lite:'BGE + SQLite',preview:'Keyword preview'}[i.mode];i.topics.forEach(t=>$('#topic').add(new Option(t,t)));$('#foot').prepend(i.documents+' articles · ');run()}).catch(()=>$('#state').textContent='Start the local server to load policies.')
+</script>
+</html>

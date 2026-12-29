@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.db
+.env*
+.DS_Store
+.pytest_cache/
+node_modules/
+ui/relay.js
+test-results/
+playwright-report/
+.relay/
+dist/

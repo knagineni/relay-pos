@@ -1,0 +1,46 @@
+services:
+  relay:
+    build: .
+    environment:
+      RELAY_WEB: "1"
+      RELAY_HOST: "${RELAY_HOST:?Set a demo hostname}"
+      RELAY_PASSWORD: "${RELAY_PASSWORD:?Set a unique password with 16 or more characters}"
+      RETAIL_DATABASE_URL: "host=database dbname=relay user=relay"
+      PGPASSWORD: "${PGPASSWORD:?Set a unique database password}"
+    volumes:
+      - transactions:/data
+      - embeddings:/home/relay/.cache
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: unless-stopped
+  database:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: "${PGPASSWORD:?Set a unique database password}"
+      POSTGRES_DB: relay
+    volumes:
+      - policies:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relay -d relay"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+  gateway:
+    image: caddy:2-alpine
+    environment:
+      RELAY_HOST: "${RELAY_HOST:?Set a demo hostname}"
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on:
+      - relay
+    restart: unless-stopped
+volumes:
+  transactions:
+  policies:
+  embeddings:
+  certificates:

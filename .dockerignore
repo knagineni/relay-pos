@@ -1,0 +1,12 @@
+.git
+.env*
+*.sqlite*
+.venv
+__pycache__
+node_modules
+test-results
+playwright-report
+ui/relay.js
+
+.relay
+dist/

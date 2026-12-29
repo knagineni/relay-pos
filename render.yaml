@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: relay-pos-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: deploy/Dockerfile.render
+    envVars:
+      - key: RELAY_WEB
+        value: "1"
+      - key: RELAY_PASSWORD
+        sync: false

@@ -1,0 +1,100 @@
+# Internal pilot. Supply separate Secrets for relay-api, relay-worker and relay-provider.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: relay-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: relay-api}
+  template:
+    metadata:
+      labels: {app: relay-api}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: api
+          image: relay:pilot
+          ports: [{containerPort: 8018}]
+          envFrom: [{secretRef: {name: relay-api}}]
+          env:
+            - {name: RELAY_WEB, value: "1"}
+            - {name: RELAY_MODE, value: preview}
+            - {name: OTEL_SERVICE_NAME, value: relay-api}
+          readinessProbe:
+            tcpSocket: {port: 8018}
+          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 10001}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: relay-api}
+spec:
+  selector: {app: relay-api}
+  ports: [{port: 8018, targetPort: 8018}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: relay-worker}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: relay-worker}
+  template:
+    metadata:
+      labels: {app: relay-worker}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: worker
+          image: relay:pilot
+          command: [python, -m, relay.workflows.worker]
+          envFrom: [{secretRef: {name: relay-worker}}]
+          env:
+            - {name: RELAY_PROVIDER_URL, value: "http://relay-provider:8020"}
+            - {name: OTEL_SERVICE_NAME, value: relay-worker}
+          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 10001}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: relay-provider}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: relay-provider}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: relay-provider}
+  template:
+    metadata:
+      labels: {app: relay-provider}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {fsGroup: 10001}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: relay-provider}
+      containers:
+        - name: provider
+          image: relay:pilot
+          command: [python, -m, uvicorn, "relay.integrations.provider:factory", --factory, --host, 0.0.0.0, --port, "8020"]
+          envFrom: [{secretRef: {name: relay-provider}}]
+          env:
+            - {name: RELAY_PROVIDER_DB, value: /data/provider.sqlite3}
+            - {name: OTEL_SERVICE_NAME, value: relay-provider}
+          volumeMounts: [{name: data, mountPath: /data}]
+          readinessProbe:
+            httpGet: {path: /health, port: 8020}
+          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 10001}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: relay-provider}
+spec:
+  selector: {app: relay-provider}
+  ports: [{port: 8020, targetPort: 8020}]

@@ -1,0 +1,35 @@
+"""One in-process MCP session per copilot question."""
+
+import json
+from contextlib import asynccontextmanager
+
+from mcp.shared.memory import create_connected_server_and_client_session
+
+from relay.pos.models import Invalid
+from relay.telemetry import span
+
+from .server import server_for
+
+
+@asynccontextmanager
+async def tool_session(store, index, account, trace):
+    async with create_connected_server_and_client_session(
+        server_for(store, index, account, planner=True)
+    ) as session:
+        available = {t.name for t in (await session.list_tools()).tools}
+
+        async def call(name, **kwargs):
+            if name not in available:
+                raise Invalid("Tool unavailable.")
+            with span("mcp." + name):
+                result = await session.call_tool(name, kwargs)
+            if result.isError:
+                raise Invalid("Tool failed. Check account or search input.")
+            trace("MCP", name)
+            return (
+                result.structuredContent
+                if result.structuredContent is not None
+                else json.loads(result.content[0].text)
+            )
+
+        yield call

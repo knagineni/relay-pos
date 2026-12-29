@@ -116,13 +116,15 @@ For other systems, use Python 3.12 and Node 22. Install requirements.txt into a 
 
 ## Free public demo URL
 
-The [Render blueprint](render.yaml) runs the full interactive preview on a free `onrender.com` URL. It builds the React interface and runs one Python API worker with the synthetic SQLite data. The preview uses keyword policy search and the rule-based copilot; it does not download the BGE model or require PostgreSQL.
+The [Render blueprint](render.yaml) runs the full interactive preview on a free `onrender.com` URL. The root [Dockerfile](Dockerfile) also defaults to this preview when creating a Render web service manually. It builds the React interface and runs one Python API worker with the synthetic SQLite data. The preview uses keyword policy search and the rule-based copilot; it does not download the BGE model or require PostgreSQL.
 
 1. Create a Git repository from this folder and push it to GitHub, GitLab or Bitbucket. Review the files before making the repository public; `.relay/`, `.env*` and local databases are excluded by `.gitignore`.
 2. In Render, choose **New → Blueprint**, connect that repository and select `render.yaml`. Choose the **Free** instance and enter a unique `RELAY_PASSWORD` of at least 16 characters when prompted. Do not put the password in the repository.
 3. Open the assigned `https://...onrender.com` URL. Sign in as `demo` with that password, then share the URL and password with viewers. The hostname is supplied automatically by Render.
 
 The free service sleeps after 15 minutes without requests and takes about a minute to wake. Its SQLite data resets when it sleeps, restarts or redeploys, which keeps each demonstration temporary. Visitors who use the same password share the current synthetic session and can change its demo orders. Use fictional names only. Render's free plan has monthly usage limits; check its current terms before sharing broadly.
+
+If an existing Render service still uses an earlier image built from the PostgreSQL Dockerfile, deploy the latest commit to rebuild it. The legacy `deploy/Dockerfile.render` remains available for services already configured to use that path.
 
 ## Optional private web demo
 

@@ -1,6 +1,8 @@
 services:
   relay:
-    build: .
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.enterprise
     environment:
       RELAY_WEB: "1"
       RELAY_HOST: "${RELAY_HOST:?Set a demo hostname}"

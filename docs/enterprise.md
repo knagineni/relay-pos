@@ -79,7 +79,7 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` on each process to enable OTLP HTTP spans. Con
 
 ## Deployment, recovery and verification
 
-`kubectl kustomize deploy` renders the internal pilot manifests. Build the existing Dockerfile and supply the `relay:pilot` image in the target cluster. Provision PostgreSQL and Temporal separately. Supply Secrets named `relay-api`, `relay-worker` and `relay-provider` with the settings above. The API Secret also needs `RELAY_HOST`. The worker and provider share only the provider token. Use internal TLS and restrict service access before exposing the pilot. The provider uses a single persistent volume. No cluster or public endpoint is created by the local launcher.
+`kubectl kustomize deploy` renders the internal pilot manifests. Build `deploy/Dockerfile.enterprise` and supply the `relay:pilot` image in the target cluster. Provision PostgreSQL and Temporal separately. Supply Secrets named `relay-api`, `relay-worker` and `relay-provider` with the settings above. The API Secret also needs `RELAY_HOST`. The worker and provider share only the provider token. Use internal TLS and restrict service access before exposing the pilot. The provider uses a single persistent volume. No cluster or public endpoint is created by the local launcher.
 
 ```bash
 source .venv/bin/activate

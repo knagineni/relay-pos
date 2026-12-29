@@ -3,7 +3,7 @@ services:
     name: relay-pos-demo
     runtime: docker
     plan: free
-    dockerfilePath: deploy/Dockerfile.render
+    dockerfilePath: Dockerfile
     envVars:
       - key: RELAY_WEB
         value: "1"

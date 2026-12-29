@@ -72,11 +72,11 @@ export function App() {
   const customer = data?.customers.find((c) => c.id === customerId);
   const canUseCopilot = data?.staff.permissions.includes("assist") && data.engine !== "Disabled";
   useEffect(() => {
-    if (!canUseCopilot || !data?.staff.restricted) return;
+    if (!canUseCopilot) return;
     api<{ available: boolean }>("gemma")
       .then((status) => setGemmaAvailable(status.available))
       .catch(() => setGemmaAvailable(false));
-  }, [canUseCopilot, data?.staff.restricted]);
+  }, [canUseCopilot]);
   const gemma = gemmaChoice ?? gemmaAvailable;
   const cart = { account: customerId, scenario, items: [...extra, active] },
     signature = JSON.stringify(cart);

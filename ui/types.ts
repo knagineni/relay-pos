@@ -1,4 +1,4 @@
-export type Line = {
+type Line = {
   id: string;
   device: string;
   monthly: number;
@@ -15,7 +15,7 @@ export type Customer = {
   lines: Line[];
   version: number;
 };
-export type Device = {
+type Device = {
   name: string;
   storage: string;
   color: string;
@@ -87,7 +87,7 @@ export type Run = {
   evidence?: { code: string; title: string; body: string }[];
 };
 export type Data = {
-  staff: { name: string; role: string; permissions: string[]; restricted: boolean };
+  staff: { name: string; role: string; permissions: string[]; restricted: boolean; auth?: string };
   verifiedUntil?: number;
   storeId: string;
   ledger: string;

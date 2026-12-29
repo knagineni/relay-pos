@@ -56,10 +56,9 @@ class Distribution(unittest.TestCase):
                     "tests/playwright.config.ts",
                     "relay/knowledge/policies.json",
                     "deploy/Caddyfile",
+                    "app.py",
+                    "relay/demo.py",
                 ):
                     self.assertIn("relay-pos/" + name, package.namelist())
-                for script in ("mac.command", "enterprise.command", "open-codex.command"):
-                    mode = package.getinfo("relay-pos/" + script).external_attr >> 16
-                    self.assertTrue(mode & 0o111)
             first = archive.read_bytes()
             self.assertEqual(build(root).read_bytes(), first)

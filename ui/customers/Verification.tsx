@@ -43,12 +43,12 @@ export function Verification({
       </p>
       {isLocal && /^AC-[a-zA-Z0-9-]+$/.test(account) && (
         <details>
-          <summary>How to get a demo code on this Mac</summary>
+          <summary>How to get a demo code</summary>
           <p>
-            Keep the enterprise demo running. In a second Terminal window, run this command from the
-            relay-pos folder, then paste the new code below.
+            Keep the pilot running. Open another terminal in the relay-pos folder, activate the same
+            Python environment, and run this command. Paste the new code below.
           </p>
-          <code>.venv/bin/python -m relay.demo code {account}</code>
+          <code>python -m relay.demo code {account}</code>
         </details>
       )}
       <label>

@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from relay.pos.models import Invalid
@@ -22,7 +23,10 @@ def create_app(index, store=None):
             "localhost",
             "127.0.0.1",
             "testserver",
-            os.getenv("RELAY_HOST") or os.getenv("RENDER_EXTERNAL_HOSTNAME", "localhost"),
+            os.getenv("RELAY_HOST")
+            or os.getenv("RENDER_EXTERNAL_HOSTNAME")
+            or urlsplit(os.getenv("RELAY_PUBLIC_URL", "")).hostname
+            or "localhost",
         ],
     )
     store = store or Store()
@@ -30,8 +34,25 @@ def create_app(index, store=None):
 
     @api.middleware("http")
     async def guard(request: Request, call_next):
+        if access.oidc and access.oidc.local and (
+            not request.client
+            or request.client.host != "127.0.0.1"
+            or request.headers.get("host") != urlsplit(access.oidc.public_url).netloc
+        ):
+            return PlainTextResponse("Local sign-in requires loopback access", 403)
+        if access.oidc and request.url.path.startswith("/auth/"):
+            return await call_next(request)
         actor = await access.authenticate(request)
         if not actor:
+            if access.oidc:
+                if request.url.path == "/":
+                    from fastapi.responses import RedirectResponse
+
+                    target = "/auth/signed-out" if request.session.get("relay_signed_out") else "/auth/login"
+                    return RedirectResponse(target, status_code=303, headers={"Cache-Control": "no-store"})
+                return PlainTextResponse(
+                    "Sign in required", 401, headers={"X-Login-URL": "/auth/login"}
+                )
             return PlainTextResponse(
                 "Staff login required", 401, headers={"WWW-Authenticate": "Basic"}
             )
@@ -55,4 +76,14 @@ def create_app(index, store=None):
     sales.attach(api, index, store, access)
     policies.attach(api, index)
     assets.attach(api)
+    if access.oidc:
+        access.oidc.attach(api)
+        api.add_middleware(
+            SessionMiddleware,
+            secret_key=access.oidc.session_secret,
+            session_cookie="relay_session",
+            max_age=900,
+            same_site="lax",
+            https_only=not access.oidc.local,
+        )
     return api

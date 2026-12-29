@@ -24,7 +24,7 @@ export function Navigation({
 }: {
   tab: number;
   issueCount: number;
-  staff: { name: string; role: string; restricted: boolean };
+  staff: { name: string; role: string; restricted: boolean; auth?: string };
   onNavigate: (tab: number) => void;
 }) {
   return (
@@ -48,6 +48,7 @@ export function Navigation({
         <div className="user">
           <i />
           {staff.restricted ? staff.name + " · " + staff.role : "Local demo"}
+          {staff.auth === "oidc" && <a href="/auth/logout">Sign out</a>}
         </div>
       </div>
     </header>

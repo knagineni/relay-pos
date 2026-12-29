@@ -12,9 +12,9 @@ async function run() {
     page.setDefaultTimeout(15000);
     await page.goto(process.env.RELAY_TEST_URL);
     await expect(button("Sales copilot")).toBeDisabled();
-    await page.getByText("How to get a demo code on this Mac").click();
+    await page.getByText("How to get a demo code").click();
     await expect(page.locator(".verification code")).toHaveText(
-      ".venv/bin/python -m relay.demo code AC-1001",
+      "python -m relay.demo code AC-1001",
     );
     let attempts = 0;
     await page.route("**/api/verify", (route) => {

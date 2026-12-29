@@ -23,6 +23,8 @@ class Staff:
     name: str
     role: str
     restricted: bool
+    display: str = ""
+    auth: str = "local"
 
     def require(self, permission):
         if permission not in ROLES[self.role]:
@@ -32,12 +34,21 @@ class Staff:
 class Access:
     def __init__(self, store):
         self.store = store
+        self.oidc = None
+        if any(os.getenv(key) for key in (
+            "RELAY_OIDC_ISSUER", "RELAY_OIDC_CLIENT_ID", "RELAY_OIDC_CLIENT_SECRET"
+        )):
+            from .oidc import OIDC
+
+            self.oidc = OIDC(store.store_id)
         self.basic = HTTPBasic(auto_error=False)
         self.users = json.loads(os.getenv("RELAY_USERS", "{}"))
-        self.restricted = bool(self.users)
+        if self.oidc and (self.users or os.getenv("RELAY_PASSWORD")):
+            raise RuntimeError("Use OIDC or local staff credentials, not both")
+        self.restricted = bool(self.users or self.oidc)
         enterprise = bool(store.dsn or os.getenv("RELAY_TEMPORAL_ADDRESS"))
-        if enterprise and not self.users:
-            raise RuntimeError("Configure RELAY_USERS for enterprise checkout")
+        if enterprise and not (self.users or self.oidc):
+            raise RuntimeError("Configure OIDC or RELAY_USERS for enterprise checkout")
         if self.users:
             for name, record in self.users.items():
                 if (
@@ -51,7 +62,7 @@ class Access:
             self.users = {
                 "demo": {"password": password, "role": "manager", "store": store.store_id}
             }
-        if os.getenv("RELAY_WEB") == "1" and (
+        if os.getenv("RELAY_WEB") == "1" and not self.oidc and (
             not self.users
             or not (os.getenv("RELAY_HOST") or os.getenv("RENDER_EXTERNAL_HOSTNAME"))
             or any(len(u["password"]) < 16 for u in self.users.values())
@@ -59,6 +70,13 @@ class Access:
             raise RuntimeError("Configure staff credentials and a web hostname before web access")
 
     async def authenticate(self, request):
+        if self.oidc:
+            identity = self.oidc.identity(request)
+            return (
+                Staff(identity["sub"], identity["role"], True, identity["display"], "oidc")
+                if identity
+                else None
+            )
         if not self.users:
             return Staff("preview", "manager", False)
         try:
@@ -93,10 +111,11 @@ class Access:
     def visible(self, request, snapshot):
         person = request.state.actor
         snapshot["staff"] = {
-            "name": person.name,
+            "name": person.display or person.name,
             "role": person.role,
             "permissions": sorted(ROLES[person.role]),
             "restricted": person.restricted,
+            "auth": person.auth,
         }
         if not person.restricted:
             return snapshot

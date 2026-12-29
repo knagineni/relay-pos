@@ -21,6 +21,7 @@ class Enterprise(unittest.IsolatedAsyncioTestCase):
         from temporalio.testing import WorkflowEnvironment
 
         from relay.integrations.provider import factory
+        from relay.events.publisher import publish_one
         from relay.pos.models import Draft
         from relay.pos.store import Store
         from relay.workflows.worker import dispatch, serve
@@ -64,6 +65,15 @@ class Enterprise(unittest.IsolatedAsyncioTestCase):
                                 ],
                             )
                             store.quote(cart, "sample")
+
+                            class AckProducer:
+                                def produce(self, topic, key, value, on_delivery):
+                                    on_delivery(None, None)
+
+                                def flush(self, timeout):
+                                    return 0
+
+                            self.assertTrue(publish_one(store, AckProducer(), "relay.sales.v1"))
                             approved = await asyncio.gather(
                                 *(
                                     asyncio.to_thread(

@@ -76,7 +76,7 @@ export function Configuration({
               .map(([k, v]) => (
                 <button
                   key={k}
-                  className={"tile phone " + (active.sku === k ? "selected" : "")}
+                  className={active.sku === k ? "tile selected" : "tile"}
                   onClick={() => update({ sku: k })}
                   disabled={v.stock === 0}
                 >

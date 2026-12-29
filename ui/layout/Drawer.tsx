@@ -25,7 +25,7 @@ export function Drawer({
       }}
     >
       <div
-        className={"drawer " + overlay}
+        className="drawer"
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}

@@ -80,16 +80,19 @@ async def launch(pg, port):
                 {**os.environ, **provider},
             )
             await start("relay.workflows.worker", [], {**common, **worker})
+            if os.getenv("RELAY_KAFKA_BOOTSTRAP"):
+                await start("relay.events.publisher", [], common)
             await start(
                 "uvicorn",
                 ["webapp:factory", "--factory", "--host", "127.0.0.1", "--port", str(port)],
-                {**common, "RELAY_USERS": staff()},
+                {**common, **({} if os.getenv("RELAY_OIDC_ISSUER") else {"RELAY_USERS": staff()})},
             )
             print(f"Relay enterprise demo at http://127.0.0.1:{port}", flush=True)
-            print(
-                "Staff passwords are in .relay/demo/staff.json. Issue a customer code with python -m relay.demo code AC-1001.",
-                flush=True,
-            )
+            if os.getenv("RELAY_OIDC_ISSUER"):
+                print("Sign in with your identity provider.", flush=True)
+            else:
+                print("Staff passwords are in .relay/demo/staff.json.", flush=True)
+            print("Issue a customer code with python -m relay.demo code AC-1001.", flush=True)
             await asyncio.wait(
                 [asyncio.create_task(p.wait()) for p in children],
                 return_when=asyncio.FIRST_COMPLETED,
@@ -109,7 +112,14 @@ def main():
     parser.add_argument("action", choices=("start", "code"), nargs="?", default="start")
     parser.add_argument("account", nargs="?", default="AC-1001")
     parser.add_argument("--port", type=int, default=8019)
+    parser.add_argument("--env-file", type=Path, help="Load local settings from this dotenv file")
     args = parser.parse_args()
+    if args.env_file:
+        from dotenv import load_dotenv
+
+        if not args.env_file.is_file():
+            parser.error(f"Settings file not found: {args.env_file}")
+        load_dotenv(args.env_file)
     os.umask(0o077)
     HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
     pg = pgserver.get_server(HOME / "postgres")

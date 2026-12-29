@@ -19,9 +19,6 @@ FILES = (
     "webapp.py",
     "tools_server.py",
     "retail_workflow.py",
-    "enterprise.command",
-    "mac.command",
-    "open-codex.command",
     "package.json",
     "package-lock.json",
     "requirements.txt",
@@ -72,7 +69,7 @@ def build(root=ROOT):
             for relative in sources(root):
                 info = ZipInfo("relay-pos/" + relative.as_posix())
                 info.create_system = 3
-                info.external_attr = (0o100755 if relative.suffix == ".command" else 0o100644) << 16
+                info.external_attr = 0o100644 << 16
                 output.writestr(info, (root / relative).read_bytes(), compress_type=ZIP_DEFLATED)
         with ZipFile(archive) as check:
             bad = check.testzip()

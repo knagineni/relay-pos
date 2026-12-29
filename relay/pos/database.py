@@ -24,6 +24,7 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS inventory_reservations(sale TEXT, sku TEXT, qty INTEGER, state TEXT, PRIMARY KEY(sale,sku))",
     "CREATE TABLE IF NOT EXISTS provider_results(ref TEXT PRIMARY KEY, request TEXT, response TEXT)",
     "CREATE TABLE IF NOT EXISTS outbox_events(id INTEGER PRIMARY KEY, sale TEXT, kind TEXT, ts DOUBLE PRECISION)",
+    "CREATE TABLE IF NOT EXISTS outbox_published(id INTEGER PRIMARY KEY, published_at DOUBLE PRECISION)",
     "CREATE TABLE IF NOT EXISTS tool_calls(run TEXT, ordinal INTEGER, tool TEXT, elapsed INTEGER, PRIMARY KEY(run,ordinal))",
 )
 

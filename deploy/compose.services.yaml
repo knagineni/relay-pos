@@ -1,3 +1,5 @@
+# Run separate Commerce and Copilot services with isolated networks and optional worker and publisher profiles.
+
 name: relay-services
 
 x-commerce-image: &commerce-image

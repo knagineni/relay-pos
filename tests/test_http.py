@@ -1,4 +1,4 @@
-"""Optional API test over a real loopback socket using the preview backend."""
+"""Test policy search and static pages over a loopback socket with the preview backend."""
 import json
 import socket
 import threading

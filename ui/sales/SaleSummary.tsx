@@ -1,3 +1,5 @@
+// Displays the draft cart, estimate and simulation scenario before the user saves a quote.
+
 import { Plus, ArrowRight, SlidersHorizontal, Trash2 } from "lucide-react";
 import type { Data, Item, Quote } from "../types";
 import { Breakdown } from "./Breakdown";

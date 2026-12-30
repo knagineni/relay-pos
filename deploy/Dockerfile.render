@@ -1,3 +1,5 @@
+# Build the lightweight preview for existing Render services configured to use this path.
+
 FROM node:22-slim AS assets
 WORKDIR /ui-build
 COPY package*.json ./

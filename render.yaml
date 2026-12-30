@@ -1,3 +1,5 @@
+# Deploy the public preview with web authentication and a password set in Render.
+
 services:
   - type: web
     name: relay-pos-demo

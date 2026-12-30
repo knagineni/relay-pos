@@ -1,3 +1,5 @@
+# Verify the portable preview and the pilot with pgvector, browser tests and an image build.
+
 name: Check Relay
 on: [push, pull_request, workflow_dispatch]
 permissions:

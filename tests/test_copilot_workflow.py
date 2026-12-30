@@ -1,4 +1,4 @@
-"""Release checks for copilot guardrails and recoverable runs."""
+"""Test scoped follow-ups, verified proposals, timeouts and cancellation in Copilot runs."""
 
 import asyncio
 import tempfile

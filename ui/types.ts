@@ -1,3 +1,5 @@
+// Describes FastAPI responses used by the workspace, including masked customers, quotes, orders and traces.
+
 type Line = {
   id: string;
   device: string;
@@ -30,6 +32,8 @@ export type Item = {
   promo: boolean;
   trade: string;
 };
+export type Cart = { account: string; scenario: string; items: Item[] };
+
 export type Quote = {
   rules: string;
   line_fee: number;

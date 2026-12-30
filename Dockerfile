@@ -1,3 +1,5 @@
+# Build the React bundle, then serve the lightweight SQLite demo with the core Python dependencies.
+
 FROM node:22-slim AS assets
 WORKDIR /ui-build
 COPY package*.json ./

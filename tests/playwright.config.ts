@@ -1,3 +1,5 @@
+// Runs browser specs against a disposable preview server and collects artifacts under .relay/tests.
+
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "@playwright/test";

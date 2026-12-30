@@ -1,3 +1,5 @@
+# Terminate TLS for the configured demo host and forward requests to the Relay container.
+
 {$RELAY_HOST} {
     reverse_proxy relay:8018
 }

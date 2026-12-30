@@ -1,20 +1,14 @@
-"""Synthetic, single-store POS. Only this module can mutate an order."""
+"""Store accounts, quotes, approvals and order state in the Commerce ledger."""
 
 import json
 import time
-import uuid
 
-from relay.telemetry import carrier
-
+from . import checkout, quotes
 from .catalog import DEVICES, OPS, PLANS, SCENARIOS, TRADES, active, catalog, line
 from .database import Database
-from .models import Draft, Invalid
+from .models import Invalid, new_reference
 from .pricing import price
 from .rules import current as price_book
-
-
-def uid(prefix):
-    return prefix + "-" + uuid.uuid4().hex[:12].upper()
 
 
 class Store(Database):
@@ -41,6 +35,7 @@ class Store(Database):
 
     @staticmethod
     def save_customer(con, c):
+        # Carry verification forward for sessions on the immediately preceding account version.
         con.execute(
             "UPDATE customer_verifications SET version=? WHERE account=? AND version=?",
             (c["version"], c["id"], c["version"] - 1),
@@ -65,7 +60,7 @@ class Store(Database):
         if not name.strip() or region not in ("WEST", "EAST"):
             raise Invalid("A demo name and store region are required.")
         c = {
-            "id": uid("AC"),
+            "id": new_reference("AC"),
             "name": name.strip(),
             "region": region,
             "locked": False,
@@ -79,6 +74,7 @@ class Store(Database):
 
     @staticmethod
     def log(con, sid, kind, note):
+        # The audit entry and its outbound event commit with the ledger change.
         con.execute(
             "INSERT INTO audit(sale,kind,detail,ts) VALUES (?,?,?,?)",
             (sid, kind, note, time.time()),
@@ -103,58 +99,23 @@ class Store(Database):
         return sale
 
     def quote(self, draft, key=None, *, actor="preview", run=None, proposal_record=None):
-        with self.tx(write=bool(key)) as con:
-            if key:
-                old = con.execute("SELECT detail FROM sales WHERE id=?", (key,)).fetchone()
-                if old:
-                    sale = json.loads(old[0])
-                    if draft.model_dump() != sale["draft"]:
-                        raise Invalid("Sale reference already used with a different cart.")
-                    return sale
-            c = self.customer(con, draft.account)
-            q = price(c, draft, self.stock(con))
-            if not key:
-                return q
-            if con.execute(
-                "SELECT 1 FROM sales WHERE customer=? AND state IN ('REVIEW','ACTIVATION_PENDING','PROCESSING','PROVISION_PENDING')",
-                (draft.account,),
-            ).fetchone():
-                raise Invalid("Resolve the previous order in Support first.")
-            if run:
-                record = con.execute(
-                    "SELECT detail FROM traces WHERE id=? AND customer=?", (run, c["id"])
-                ).fetchone()
-                proposal = json.loads(record[0]) if record else proposal_record or {}
-                if proposal and (proposal.get("id") != run or proposal.get("account") != draft.account):
-                    raise Invalid("Proposal no longer matches the selected account.")
-                if proposal.get("proposal") != draft.model_dump()["items"]:
-                    raise Invalid("Proposal no longer matches the selected cart.")
-                if proposal.get("actor", actor) != actor:
-                    raise Invalid("Proposal belongs to a different staff member.")
-                verified = proposal.get("transaction") or {}
-                if proposal.get("workflow_version") and (
-                    verified.get("customer_version") != q["customer_version"]
-                    or verified.get("rules") != q["rules"]
-                    or verified.get("estimated_monthly_cents") != q["monthly"]
-                    or verified.get("due_today_cents") != q["due"]
-                    or verified.get("breakdown") != q["rows"]
-                ):
-                    raise Invalid("The verified proposal changed. Ask the copilot for a fresh quote.")
-            sale = {
-                "id": key,
-                "correlation": uid("TX"),
-                "store": self.store_id,
-                "actor": actor,
-                "run": run,
-                "account": c["id"],
-                "name": c["name"],
-                "draft": draft.model_dump(),
-                "quote": q,
-                "expires": time.time() + 900,
-                "created": time.time(),
-                "receipt": None,
-            }
-            return self.set_state(con, sale, "AWAITING_APPROVAL", "Quote v1 saved for 15 minutes")
+        """Estimate a draft, or save it under a reusable sale key for approval."""
+        if not key:
+            return self.estimate(draft)
+        with self.tx() as connection:
+            return quotes.save_quote(
+                self, connection, draft, key, actor=actor, run=run,
+                proposal_record=proposal_record,
+            )
+
+    def estimate(self, draft):
+        with self.tx(write=False) as connection:
+            customer = self.customer(connection, draft.account)
+            return price(customer, draft, self.stock(connection))
+
+    def has_sale(self, sale_id):
+        with self.tx(write=False) as connection:
+            return connection.execute("SELECT 1 FROM sales WHERE id=?", (sale_id,)).fetchone() is not None
 
     @staticmethod
     def get(con, sid):
@@ -169,75 +130,11 @@ class Store(Database):
         return run_local(self, self.begin(sid, version, decision))
 
     def begin(self, sid, version, decision, actor="preview", verification=None, executor="local"):
-        with self.tx() as con:
-            sale = self.get(con, sid)
-            state = sale["state"]
-            q = sale["quote"]
-            if q["revision"] != version:
-                raise Invalid("This quote changed. Review the latest price.")
-            if state != "AWAITING_APPROVAL":
-                return sale
-            if verification:
-                self.validate_verification(con, actor, sale["account"], verification)
-            if decision == "decline":
-                con.execute(
-                    "INSERT INTO approvals VALUES (?,?,?,?,?,?)",
-                    (sid, version, actor, verification, decision, time.time()),
-                )
-                return self.set_state(con, sale, "CANCELLED", "Approval declined. Nothing charged.")
-            if decision != "approve":
-                raise Invalid("Explicit approval is required.")
-            if time.time() >= sale["expires"]:
-                return self.set_state(
-                    con, sale, "EXPIRED", "Quote expired. Recalculate before proceeding."
-                )
-            c = self.customer(con, sale["account"])
-            draft = Draft(**sale["draft"])
-            stock = self.stock(con)
-            scenario = draft.scenario
-            if (
-                c["version"] != q["customer_version"]
-                or con.execute(
-                    "SELECT 1 FROM sales WHERE customer=? AND state IN ('ACTIVATION_PENDING','REVIEW','PROCESSING','PROVISION_PENDING')",
-                    (c["id"],),
-                ).fetchone()
-            ):
-                return self.set_state(
-                    con, sale, "STALE", "Account changed or an order needs review."
-                )
-            try:
-                current = price(c, draft, stock, version)
-            except Invalid as exc:
-                return self.set_state(con, sale, "BLOCKED", str(exc))
-            if scenario == "changed" and version == 1:
-                current = price(c, draft, stock, 2)
-            if q != current:
-                if current["revision"] == version:
-                    return self.set_state(
-                        con, sale, "STALE", "Catalog changed. Start a fresh quote."
-                    )
-                sale.update(quote=current, expires=time.time() + 900)
-                return self.set_state(
-                    con, sale, "AWAITING_APPROVAL", "Price changed by $5 per month. Confirm v2."
-                )
-            con.execute(
-                "INSERT INTO approvals VALUES (?,?,?,?,?,?)",
-                (sid, version, actor, verification, decision, time.time()),
-            )
-            sale.update(
-                telemetry=carrier(),
-                executor=executor,
-                approved_by=actor,
-                step="RESERVE",
-                generation=1,
-            )
-            sale.setdefault("correlation", uid("TX"))
-            sale["workflow"] = sale["correlation"] + "-1"
-            self.log(
-                con, sid, "CONSENT", f"{actor} approved simulated quote v{version} · {q['rules']}"
-            )
-            return self.set_state(
-                con, sale, "PROCESSING", "Approved. Ready for inventory reservation."
+        """Record consent for the current revision and commit the first executable step."""
+        with self.tx() as connection:
+            return checkout.begin_checkout(
+                self, connection, self.get(connection, sid), version, decision,
+                actor, verification, executor,
             )
 
     def recover(self, sid):
@@ -246,58 +143,13 @@ class Store(Database):
         return run_local(self, self.begin_recovery(sid))
 
     def begin_recovery(self, sid, actor="preview", executor="local"):
-        with self.tx() as con:
-            s = self.get(con, sid)
-            if s.get("executor", executor) != executor and s["state"] in (
-                "PROCESSING",
-                "PROVISION_PENDING",
-                "REVIEW",
-            ):
-                raise Invalid("Resume on the original transaction engine.")
-            if s["state"] == "PROCESSING":
-                if (
-                    time.time()
-                    - con.execute("SELECT ts FROM sales WHERE id=?", (sid,)).fetchone()[0]
-                    < 60
-                ):
-                    raise Invalid(
-                        "The workflow is active. Resume after 60 seconds without progress."
-                    )
-                s["generation"] += 1
-                s["workflow"] = s["correlation"] + "-" + str(s["generation"])
-                return self.set_state(con, s, "PROCESSING", f"{actor} resumed {s['step']}.")
-            if s["state"] in ("PROVISION_PENDING", "REVIEW"):
-                if not s.get("provider"):
-                    if con.execute("SELECT receipt FROM payments WHERE sale=?", (sid,)).fetchone():
-                        raise Invalid("Payment exists. Escalate for manual reconciliation.")
-                    return self.set_state(con, s, "VOID", "Legacy ledger confirmed no charge.")
-                s.update(
-                    step="RETRY" if s["state"] == "PROVISION_PENDING" else "RECONCILE",
-                    generation=s["generation"] + 1,
-                )
-                s["workflow"] = s["correlation"] + "-" + str(s["generation"])
-                return self.set_state(
-                    con, s, "PROCESSING", f"{actor} requested {s['step'].lower()}."
-                )
-            if s["state"] == "ACTIVATION_PENDING":
-                self.log(con, sid, "RECOVERY", f"{actor} requested activation retry.")
-                c = self.customer(con, s["account"])
-                for a in c["lines"]:
-                    if a["id"] in s["affected"]:
-                        a["status"] = "Active"
-                c["version"] += 1
-                self.save_customer(con, c)
-                return self.set_state(
-                    con,
-                    s,
-                    "COMPLETE",
-                    "Retried activation only. Verified service without another payment.",
-                )
-            return s
+        """Resume the committed step or select the recovery action for the saved failure."""
+        with self.tx() as connection:
+            return checkout.begin_recovery(self, connection, self.get(connection, sid), actor, executor)
 
     def verify(self, con, actor, account):
         c = self.customer(con, account)
-        ref = uid("VER")
+        ref = new_reference("VER")
         expires = time.time() + 600
         con.execute(
             "INSERT INTO customer_verifications VALUES(?,?,?,?,?)",

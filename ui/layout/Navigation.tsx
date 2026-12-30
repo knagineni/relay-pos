@@ -1,3 +1,5 @@
+// Defines the workspace tabs and renders staff identity and page headings.
+
 import {
   ShoppingBag,
   ReceiptText,
@@ -8,13 +10,16 @@ import {
   Sparkles,
 } from "lucide-react";
 
-const tabs = [
-  ["Point of sale", ShoppingBag, "Build a sale"],
-  ["Orders", ReceiptText, "Orders & approvals"],
-  ["Support", Headphones, "Support desk"],
-  ["Knowledge", BookOpen, "Policy library"],
-  ["Activity", Activity, "Activity log"],
-] as const;
+const tabs = {
+  sale: { title: "Point of sale", Icon: ShoppingBag, heading: "Build a sale" },
+  orders: { title: "Orders", Icon: ReceiptText, heading: "Orders & approvals" },
+  support: { title: "Support", Icon: Headphones, heading: "Support desk" },
+  knowledge: { title: "Knowledge", Icon: BookOpen, heading: "Policy library" },
+  activity: { title: "Activity", Icon: Activity, heading: "Activity log" },
+};
+
+export type Tab = keyof typeof tabs;
+const tabOrder: Tab[] = ["sale", "orders", "support", "knowledge", "activity"];
 
 export function Navigation({
   tab,
@@ -22,10 +27,10 @@ export function Navigation({
   staff,
   onNavigate,
 }: {
-  tab: number;
+  tab: Tab;
   issueCount: number;
   staff: { name: string; role: string; restricted: boolean; auth?: string };
-  onNavigate: (tab: number) => void;
+  onNavigate: (tab: Tab) => void;
 }) {
   return (
     <header>
@@ -37,13 +42,20 @@ export function Navigation({
           Relay
         </div>
         <nav>
-          {tabs.map(([title, Icon], n) => (
-            <button key={title} className={n === tab ? "chosen" : ""} onClick={() => onNavigate(n)}>
-              <Icon size={17} />
-              {title}
-              {n === 2 && issueCount > 0 && <em>{issueCount}</em>}
-            </button>
-          ))}
+          {tabOrder.map((page) => {
+            const { title, Icon } = tabs[page];
+            return (
+              <button
+                key={page}
+                className={page === tab ? "chosen" : ""}
+                onClick={() => onNavigate(page)}
+              >
+                <Icon size={17} />
+                {title}
+                {page === "support" && issueCount > 0 && <em>{issueCount}</em>}
+              </button>
+            );
+          })}
         </nav>
         <div className="user">
           <i />
@@ -61,7 +73,7 @@ export function PageHeading({
   storeId,
   canAssist,
 }: {
-  tab: number;
+  tab: Tab;
   openChat: () => void;
   storeId: string;
   canAssist: boolean;
@@ -70,7 +82,7 @@ export function PageHeading({
     <div className="heading">
       <div>
         <small className="kicker">STORE {storeId} / WIRELESS RETAIL</small>
-        <h1>{tabs[tab][2]}</h1>
+        <h1>{tabs[tab].heading}</h1>
       </div>
       <button className="ai" disabled={!canAssist} onClick={openChat}>
         <Sparkles size={17} /> Sales copilot

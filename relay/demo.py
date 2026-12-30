@@ -88,6 +88,7 @@ async def launch(pg, port, *, split=False):
                 credentials = {
                     name: secrets.token_urlsafe(32) for name in (COMMERCE_TOKEN_ENV, COPILOT_TOKEN_ENV)
                 }
+                # Give Copilot only its service settings and credentials for the Commerce read API.
                 copilot_env = {
                     key: value for key, value in os.environ.items()
                     if not key.startswith(("RELAY_", "RETAIL_", "PG"))

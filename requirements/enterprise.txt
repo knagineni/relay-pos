@@ -1,3 +1,5 @@
+# Add PostgreSQL, Temporal, identity, telemetry and Kafka clients to the core runtime.
+
 -r core.txt
 psycopg[binary]>=3.2,<4
 temporalio>=1.12,<2

@@ -1,4 +1,4 @@
-"""Local retail knowledge tool. All business examples are fictional."""
+"""Load the synthetic policy corpus and rank eligible articles by keyword and semantic match."""
 
 import datetime as dt
 import hashlib
@@ -6,12 +6,14 @@ import json
 import os
 import re
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from .embeddings import BGE, MODEL, PREFIX
 
 ROOT = Path(__file__).resolve().parent
 REGIONS = ("EAST", "WEST")
+MIN_SEMANTIC_SIMILARITY = 0.50
 CODE = re.compile(r"\b([A-Z]{2,12})[-\u2010-\u2014](\d{2,8})\b", re.IGNORECASE)
 STOP = set(
     "a an and are as at be by can do does for from how i if in is it me my of on or our should that the this to was what when where which why with you".split()
@@ -19,21 +21,22 @@ STOP = set(
 
 
 def load_docs(path=ROOT / "policies.json"):
+    """Validate policy IDs and fill in global availability and effective dates."""
     docs = {}
     for row in json.loads(path.read_text(encoding="utf-8")):
-        d = {"start": "2000-01-01", "end": "9999-12-31", "region": "ALL"}
-        d.update(row)
-        if not CODE.fullmatch(d["code"]) or d["code"] != d["code"].upper() or d["code"] in docs:
+        article = {"start": "2000-01-01", "end": "9999-12-31", "region": "ALL", **row}
+        code = article["code"]
+        if not CODE.fullmatch(code) or code != code.upper() or code in docs:
             raise ValueError("Invalid or duplicate article ID")
-        if d["region"] not in (*REGIONS, "ALL") or dt.date.fromisoformat(
-            d["start"]
-        ) > dt.date.fromisoformat(d["end"]):
-            raise ValueError(f"Invalid scope for {d['code']}")
-        if not all(d[k].strip() for k in ("topic", "title", "body")):
+        if article["region"] not in (*REGIONS, "ALL") or (
+            dt.date.fromisoformat(article["start"]) > dt.date.fromisoformat(article["end"])
+        ):
+            raise ValueError(f"Invalid scope for {code}")
+        if not all(article[field].strip() for field in ("topic", "title", "body")):
             raise ValueError("Empty article")
-        if len((d["title"] + " " + d["body"]).split()) > 220:
+        if len(f"{article['title']} {article['body']}".split()) > 220:
             raise ValueError("Split long documents into short, individually coded passages")
-        docs[d["code"]] = d
+        docs[code] = article
     return docs
 
 
@@ -56,25 +59,26 @@ def trade_in_question(text):
 
 
 class Index:
-    """Use Postgres for hybrid search, SQLite for an explicit local alternative."""
+    """Filter policy articles, then rank eligible matches using the selected backend."""
 
     def __init__(self, mode="postgres", encoder=None, path=ROOT / "policies.json", dsn=None):
         if mode not in ("postgres", "lite", "preview"):
             raise ValueError("Unknown backend")
-        self.mode, self.docs = mode, load_docs(path)
-        self.topics = sorted({d["topic"] for d in self.docs.values()})
+        self.mode = mode
+        self.docs = load_docs(path)
+        self.topics = sorted({article["topic"] for article in self.docs.values()})
         self.encoder = None if mode == "preview" else (encoder or BGE())
         self.dsn = dsn or os.getenv("RETAIL_DATABASE_URL", "dbname=retail_lab")
         self.digest = hashlib.sha256(
             json.dumps([MODEL, PREFIX, "v1", self.docs], sort_keys=True).encode()
         ).hexdigest()
         if mode == "postgres":
-            self._sync()
+            self._sync_postgres()
         elif self.encoder:
-            self.vectors = self._encode()
+            self.vectors = self._encode_articles()
 
-    def _encode(self):
-        texts = [d["title"] + ". " + d["body"] for d in self.docs.values()]
+    def _encode_articles(self):
+        texts = [f"{article['title']}. {article['body']}" for article in self.docs.values()]
         return dict(zip(self.docs, self.encoder.documents(texts), strict=True))
 
     def _connect(self):
@@ -82,7 +86,7 @@ class Index:
 
         return psycopg.connect(self.dsn, connect_timeout=5)
 
-    def _sync(self):
+    def _sync_postgres(self):
         # A separate generation avoids mixing same-width MiniLM and BGE vectors.
         with self._connect() as con:
             con.execute("CREATE EXTENSION IF NOT EXISTS vector")
@@ -101,8 +105,8 @@ class Index:
             ).fetchone()[0]
             if count == len(self.docs):
                 return
-            vecs = self._encode()
-            for code, d in self.docs.items():
+            vectors = self._encode_articles()
+            for code, article in self.docs.items():
                 con.execute(
                     """
                     INSERT INTO retail_bge_v1
@@ -114,23 +118,23 @@ class Index:
                     (
                         self.digest,
                         code,
-                        d["topic"],
-                        d["region"],
-                        d["start"],
-                        d["end"],
-                        d["title"],
-                        d["body"],
-                        json.dumps(vecs[code]),
+                        article["topic"],
+                        article["region"],
+                        article["start"],
+                        article["end"],
+                        article["title"],
+                        article["body"],
+                        json.dumps(vectors[code]),
                     ),
                 )
 
-    def _pg(self, allowed, terms, vector):
+    def _rank_postgres(self, allowed, terms, vector):
         # Pre-filter both candidate sets before limiting or ranking them.
         where = "generation=%s AND code=ANY(%s::text[])"
         with self._connect() as con:
-            lex = []
+            keyword = []
             if terms:
-                lex = con.execute(
+                keyword = con.execute(
                     """
                     SELECT code FROM retail_bge_v1,
                     websearch_to_tsquery('english', %s) AS term(q)
@@ -140,7 +144,7 @@ class Index:
                     ORDER BY ts_rank_cd(words,q) DESC, code LIMIT 10""",
                     (" OR ".join(terms), self.digest, allowed),
                 ).fetchall()
-            sem = con.execute(
+            semantic = con.execute(
                 """
                 SELECT code, 1 - (embedding <=> %s::vector) AS similarity
                 FROM retail_bge_v1 WHERE """
@@ -149,38 +153,34 @@ class Index:
                 ORDER BY similarity DESC, code LIMIT 10""",
                 (json.dumps(vector), self.digest, allowed),
             ).fetchall()
-        return [r[0] for r in lex], dict(sem)
+        return [code for (code,) in keyword], dict(semantic)
 
-    def _local(self, allowed, terms, vector):
+    def _rank_sqlite(self, allowed, terms, vector):
         # For this tiny corpus an in-memory FTS table per request avoids file locks.
-        db = sqlite3.connect(":memory:")
-        try:
-            db.execute(
+        phrase = " OR ".join(f'"{term}"' for term in terms)
+        with closing(sqlite3.connect(":memory:")) as connection:
+            connection.execute(
                 "CREATE VIRTUAL TABLE kb USING fts5(code UNINDEXED,title,body, tokenize='porter unicode61')"
             )
-            db.executemany(
+            connection.executemany(
                 "INSERT INTO kb VALUES(?,?,?)",
-                [(c, self.docs[c]["title"], self.docs[c]["body"]) for c in allowed],
+                [(code, self.docs[code]["title"], self.docs[code]["body"]) for code in allowed],
             )
-            lex = []
-            if terms:
-                phrase = " OR ".join('"' + t + '"' for t in terms)
-                lex = [
-                    r[0]
-                    for r in db.execute(
-                        "SELECT code FROM kb WHERE kb MATCH ? ORDER BY bm25(kb,0,3,1),code LIMIT 10",
-                        (phrase,),
-                    )
-                ]
-        finally:
-            db.close()
-        sem = {}
+            keyword = [
+                code for (code,) in connection.execute(
+                    "SELECT code FROM kb WHERE kb MATCH ? ORDER BY bm25(kb,0,3,1),code LIMIT 10",
+                    (phrase,),
+                )
+            ]
+
+        semantic = {}
         if vector is not None:
             scores = {
-                c: sum(x * y for x, y in zip(self.vectors[c], vector, strict=True)) for c in allowed
+                code: sum(x * y for x, y in zip(self.vectors[code], vector, strict=True))
+                for code in allowed
             }
-            sem = dict(sorted(scores.items(), key=lambda p: (-p[1], p[0]))[:10])
-        return lex, sem
+            semantic = dict(sorted(scores.items(), key=lambda hit: (-hit[1], hit[0]))[:10])
+        return keyword, semantic
 
     def search(self, query, region="EAST", topic="", on=None, limit=4):
         query = query.strip()
@@ -189,46 +189,42 @@ class Index:
             raise ValueError("Enter a question up to 500 characters and request 1–10 results.")
         if region not in REGIONS or topic not in ["", *self.topics]:
             raise ValueError("Invalid region or topic")
+
+        on_date = date.isoformat()
         allowed = [
-            c
-            for c, d in self.docs.items()
-            if d["region"] in ("ALL", region)
-            and (not topic or topic == d["topic"])
-            and d["start"] <= date.isoformat() <= d["end"]
+            code for code, article in self.docs.items()
+            if article["region"] in ("ALL", region)
+            and (not topic or topic == article["topic"])
+            and article["start"] <= on_date <= article["end"]
         ]
-        exact = list(dict.fromkeys(a.upper() + "-" + b for a, b in CODE.findall(query)))
-        base = {
-            "query": query,
-            "region": region,
-            "topic": topic,
-            "on": date.isoformat(),
-            "mode": self.mode,
+        result = {
+            "query": query, "region": region, "topic": topic, "on": on_date, "mode": self.mode,
+            "results": [], "unavailable": [],
         }
-        if exact:
-            hits = [dict(self.docs[c], exact=True) for c in exact if c in allowed]
-            return dict(
-                base, results=hits[:limit], unavailable=[c for c in exact if c not in allowed]
-            )
-        terms = list(
-            dict.fromkeys(w for w in re.findall(r"[a-z0-9]+", query.lower()) if w not in STOP)
-        )
-        if not terms or not allowed:
-            return dict(base, results=[], unavailable=[])
+        cited = list(dict.fromkeys(f"{prefix.upper()}-{number}" for prefix, number in CODE.findall(query)))
+        if cited:
+            # Exact citations stay visible even when a filter makes the article unavailable.
+            result["results"] = [dict(self.docs[code], exact=True) for code in cited if code in allowed][:limit]
+            result["unavailable"] = [code for code in cited if code not in allowed]
+        elif allowed:
+            result["results"] = self._rank_matches(query, allowed, limit)
+        return result
+
+    def _rank_matches(self, query, allowed, limit):
+        terms = list(dict.fromkeys(
+            word for word in re.findall(r"[a-z0-9]+", query.lower()) if word not in STOP
+        ))
+        if not terms:
+            return []
         # Expand only lexical search. BGE receives the customer's original wording.
         if trade_in_question(query):
             terms = list(dict.fromkeys([*terms, "trade", "credit"]))
-        vec = self.encoder.query(query) if self.encoder else None
-        backend = self._pg if self.mode == "postgres" else self._local
-        lex, scores = backend(allowed, terms, vec)
-        # Initial heuristic for this demo. Calibrate on representative questions.
-        semantic = [c for c, s in scores.items() if s >= 0.50]
-        ranked = fuse(lex, semantic)
-        hits = [
-            dict(
-                self.docs[p["code"]],
-                **{k: v for k, v in p.items() if k != "code"},
-                cosine=scores.get(p["code"]),
-            )
-            for p in ranked[:limit]
+
+        vector = self.encoder.query(query) if self.encoder else None
+        rank = self._rank_postgres if self.mode == "postgres" else self._rank_sqlite
+        keyword, scores = rank(allowed, terms, vector)
+        semantic = [code for code, score in scores.items() if score >= MIN_SEMANTIC_SIMILARITY]
+        return [
+            {**self.docs[match["code"]], **match, "cosine": scores.get(match["code"])}
+            for match in fuse(keyword, semantic)[:limit]
         ]
-        return dict(base, results=hits, unavailable=[])

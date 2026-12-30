@@ -1,3 +1,4 @@
+# Run the API and worker against shared services, with a volume for the synthetic provider ledger.
 # Internal pilot. Supply separate Secrets for relay-api, relay-worker and relay-provider.
 apiVersion: apps/v1
 kind: Deployment

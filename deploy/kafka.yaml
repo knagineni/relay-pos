@@ -1,3 +1,4 @@
+# Run the outbox publisher separately from the Commerce API and checkout worker.
 # Apply after creating the relay-outbox Secret and Kafka topic.
 apiVersion: apps/v1
 kind: Deployment

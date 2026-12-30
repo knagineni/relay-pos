@@ -41,7 +41,7 @@ class RetailTools:
     def preview_cart(self, items: list[dict]) -> dict[str, Any]:
         """Price a proposed cart on the selected account. Never creates an order."""
         try:
-            return {"quote": self.store.quote(Draft(account=self.account, items=items))}
+            return {"quote": self.store.estimate(Draft(account=self.account, items=items))}
         except (Invalid, ValueError) as exc:
             return {"error": str(exc)}
 

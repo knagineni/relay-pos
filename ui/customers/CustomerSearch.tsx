@@ -1,3 +1,5 @@
+// Filters the visible accounts by name or ID and opens the selected account.
+
 import { Search, ArrowRight, LockKeyhole, UserPlus } from "lucide-react";
 import type { Customer } from "../types";
 

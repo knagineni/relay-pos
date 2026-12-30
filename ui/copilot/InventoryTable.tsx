@@ -1,3 +1,5 @@
+// Shows device variants and the stock counts returned by a Copilot inventory query.
+
 import type { Run } from "../types";
 
 export function InventoryTable({ items }: { items: Run["inventory"] }) {

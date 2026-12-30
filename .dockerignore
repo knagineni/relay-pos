@@ -1,3 +1,5 @@
+# Exclude local credentials, databases, dependencies, and generated output from image build contexts.
+
 .git
 .env*
 *.sqlite*

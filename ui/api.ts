@@ -1,3 +1,5 @@
+// Sends same-origin API requests, attaches the in-memory verification reference and handles staff sign-in redirects.
+
 let verification = "";
 export const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 export function setVerification(value: string) {

@@ -1,3 +1,5 @@
+// Switches between Copilot run traces and audit events returned in the store snapshot.
+
 import type { Run, Audit } from "../types";
 import { stamp, state } from "../format";
 import { Trace } from "../copilot/Trace";

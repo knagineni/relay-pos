@@ -1,3 +1,5 @@
+// Provides the shared side panel for customer search, onboarding, Copilot and order details.
+
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Sale } from "../types";

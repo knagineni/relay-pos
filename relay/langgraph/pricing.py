@@ -1,9 +1,17 @@
 """Compare carts with the POS and render the final verified quote."""
 
+from typing import NamedTuple
+
 from relay.pos.models import Item
 from relay.pos.pricing import money
 
 from .plan import SalesPlan
+
+
+class PricedCart(NamedTuple):
+    monthly: int
+    due_today: int
+    items: list[dict]
 
 
 def cap_for(plan, current_bill):
@@ -13,7 +21,7 @@ def cap_for(plan, current_bill):
     return cap
 
 
-def candidates(plan, catalog, current):
+def candidates(plan, catalog, current_line):
     devices = catalog["devices"]
     offers = catalog["offers"]
     eligible = sorted(
@@ -38,7 +46,7 @@ def candidates(plan, catalog, current):
         for name, allowance in catalog["plans"].items():
             if allowance["gb"] < plan.minimum_gb or (plan.requested_plan and name != plan.requested_plan):
                 continue
-            if action == "plan" and name == current["plan"]:
+            if action == "plan" and name == current_line["plan"]:
                 continue
             trade = plan.trade if action == "upgrade" else "none"
             promo = (
@@ -60,15 +68,15 @@ def candidates(plan, catalog, current):
 async def compare_carts(state, plan: SalesPlan, call, trace):
     customer = state["customer"]
     catalog = state["catalog"]
-    current = next((line for line in customer["lines"] if line["id"] == plan.line), None)
-    carts = list(candidates(plan, catalog, current))[:9]
+    current_line = next((line for line in customer["lines"] if line["id"] == plan.line), None)
+    carts = list(candidates(plan, catalog, current_line))[:9]
     capacity = 2 if plan.actions == ("upgrade", "add") and not plan.own_device else 1
     substitution = bool(
         not carts and "upgrade" in plan.actions and plan.device
         and (catalog["devices"][plan.device]["stock"] or 0) < capacity
     )
     if substitution:
-        carts = list(candidates(plan.model_copy(update={"device": None}), catalog, current))[:9]
+        carts = list(candidates(plan.model_copy(update={"device": None}), catalog, current_line))[:9]
     trace("Pricing", f"Comparing {len(carts)} candidate carts")
     if not carts:
         return {
@@ -84,35 +92,35 @@ async def compare_carts(state, plan: SalesPlan, call, trace):
             error = result["error"]
         else:
             quote = result["quote"]
-            priced.append((quote["monthly"], quote["due"], cart))
-    priced.sort(key=lambda option: option[:2])
+            priced.append(PricedCart(quote["monthly"], quote["due"], cart))
+    priced.sort(key=lambda option: (option.monthly, option.due_today))
     cap = cap_for(plan, customer["bill"])
-    valid = [option for option in priced if cap is None or option[0] <= cap]
+    valid = [option for option in priced if cap is None or option.monthly <= cap]
 
     if plan.compare_deal and plan.actions in (("plan",), ("deal",)):
-        current_gb = catalog["plans"][current["plan"]]["gb"]
+        current_gb = catalog["plans"][current_line["plan"]]["gb"]
         if (
             current_gb >= plan.minimum_gb
-            and plan.requested_plan in (None, current["plan"])
+            and plan.requested_plan in (None, current_line["plan"])
             and (cap is None or customer["bill"] <= cap)
-            and all(customer["bill"] <= option[0] for option in valid)
+            and all(customer["bill"] <= option.monthly for option in valid)
         ):
             return {
-                "reply": f"Keep {current['plan']} ({current_gb} GB). Your current account "
+                "reply": f"Keep {current_line['plan']} ({current_gb} GB). Your current account "
                 f"total of {money(customer['bill'])}/mo is already the lowest price I found."
             }
     if not valid:
         if priced:
-            return {"over_budget": priced[0][2]}
+            return {"over_budget": priced[0].items}
         return {"reply": error or "No eligible cart is available. Try a different device or plan."}
 
-    selected = valid[0][2]
+    best = valid[0]
     if substitution:
-        return {"suggested_cart": selected}
+        return {"suggested_cart": best.items}
     alternative = None
-    if plan.compare_deal and plan.actions == ("deal",) and selected[0]["action"] == "plan":
-        alternative = next((cart for _, _, cart in valid if cart[0]["action"] == "upgrade"), None)
-    return {"proposal": selected, "alternative": alternative, "compared_monthly": valid[0][0]}
+    if plan.compare_deal and plan.actions == ("deal",) and best.items[0]["action"] == "plan":
+        alternative = next((option.items for option in valid if option.items[0]["action"] == "upgrade"), None)
+    return {"proposal": best.items, "alternative": alternative, "compared_monthly": best.monthly}
 
 
 def describe(quote, plans):

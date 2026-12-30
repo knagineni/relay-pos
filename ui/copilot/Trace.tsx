@@ -1,3 +1,5 @@
+// Displays the planner, workflow engine and timed steps from a saved Copilot run.
+
 import type { Run } from "../types";
 
 export function Trace({ run }: { run: Run }) {

@@ -1,3 +1,5 @@
+// Surfaces orders that need attention and recent failed or interrupted transactions.
+
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import type { Sale } from "../types";
 import { OrderList } from "./OrderList";

@@ -1,2 +1,4 @@
+# Install enterprise features and the BGE encoder for semantic policy search.
+
 -r requirements/enterprise.txt
 fastembed>=0.7.3,<1

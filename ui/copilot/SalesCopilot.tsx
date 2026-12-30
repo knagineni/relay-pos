@@ -1,3 +1,5 @@
+// Renders the question form, trace and action for loading a verified proposal into the cart.
+
 import { ArrowRight, Send } from "lucide-react";
 import type { Customer, Item, Run } from "../types";
 import { Trace } from "./Trace";

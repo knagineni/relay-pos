@@ -1,3 +1,5 @@
+// Collects the name and region for a new synthetic account. App submits the form.
+
 export function NewAccount({
   busy,
   accountName,

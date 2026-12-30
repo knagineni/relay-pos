@@ -29,6 +29,8 @@ class History:
 
 
 class ScopedHistory:
+    """Bind reads and writes to the store, staff actor and account for one request."""
+
     def __init__(self, history, scope):
         self.history = history
         self.scope = scope

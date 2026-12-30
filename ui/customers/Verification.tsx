@@ -1,3 +1,5 @@
+// Shows the customer-code form and the local pilot instructions for obtaining a code.
+
 import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { isLocal } from "../api";

@@ -1,3 +1,5 @@
+"""Exercise cart pricing, checkout, Copilot and API behavior against temporary stores."""
+
 import concurrent.futures
 import io
 import json

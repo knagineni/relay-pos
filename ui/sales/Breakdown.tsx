@@ -1,3 +1,5 @@
+// Displays the server's per-line quote and account totals, including unchanged lines and financing.
+
 import type { Quote } from "../types";
 import { usd } from "../format";
 

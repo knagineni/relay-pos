@@ -1,3 +1,5 @@
+// Maps ledger states to status badges and lists the states that need Support attention.
+
 import { state } from "../format";
 
 export const pending = ["ACTIVATION_PENDING", "REVIEW", "PROVISION_PENDING", "PROCESSING"];

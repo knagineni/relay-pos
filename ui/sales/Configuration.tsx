@@ -1,3 +1,5 @@
+// Edits the active line item using device, plan, trade-in and promotion choices.
+
 import { Check, Phone, Smartphone } from "lucide-react";
 import type { Data, Customer, Item } from "../types";
 import { usd } from "../format";

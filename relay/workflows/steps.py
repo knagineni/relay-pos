@@ -1,13 +1,14 @@
-"""One committed checkout transition per activity. Only an approved sale can advance."""
+"""Advance approved checkout one committed step at a time, with recovery and compensation."""
+
+import time
 
 from relay.integrations.provider import invoke
 from relay.pos.catalog import line
-from relay.pos.models import Draft, Invalid
+from relay.pos.models import Draft, Invalid, new_reference
 from relay.pos.pricing import money, price
-from relay.pos.store import uid
 from relay.telemetry import span
 
-NEXT = {
+NEXT_PROVIDER_STEP = {
     "AUTHORIZE": "ORDER",
     "ORDER": "PROVISION",
     "PROVISION": "VERIFY",
@@ -18,9 +19,10 @@ NEXT = {
 }
 
 
-def transition(store, sid, generation, expected):
-    with store.tx() as con:
-        sale = store.get(con, sid)
+def transition(store, sale_id, generation, expected):
+    with store.tx() as connection:
+        sale = store.get(connection, sale_id)
+        # A worker may deliver the same activity again after its transaction committed.
         if (
             sale["state"] != "PROCESSING"
             or generation != sale["generation"]
@@ -30,124 +32,173 @@ def transition(store, sid, generation, expected):
         with span(
             "checkout." + expected,
             parent=sale.get("telemetry"),
-            sale=sid,
+            sale=sale_id,
             correlation=sale["correlation"],
         ):
-            return apply_step(store, con, sale, expected)
+            return CheckoutStep(store, connection, sale).run()
 
 
-def apply_step(store, con, sale, expected):
-    sid = sale["id"]
-    q = sale["quote"]
-    scenario = sale["draft"]["scenario"]
+class CheckoutStep:
+    """Apply one step and record its successor within the same ledger transaction."""
 
-    def finish(state, note):
-        sale["step"] = None
-        return store.set_state(con, sale, state, note)
+    def __init__(self, store, connection, sale):
+        self.store = store
+        self.connection = connection
+        self.sale = sale
+        self.sale_id = sale["id"]
+        self.step = sale["step"]
+        self.quote = sale["quote"]
+        self.scenario = sale["draft"]["scenario"]
 
-    def advance(step, note):
-        sale["step"] = step
-        return store.set_state(con, sale, "PROCESSING", note, event=expected)
+    def run(self):
+        if self.step == "RESERVE":
+            return self.reserve_inventory()
+        if self.step == "RELEASE":
+            return self.release_inventory()
+        if self.step == "APPLY":
+            return self.apply_account_changes()
+        return self.call_provider()
 
-    def compensate(state, reason):
-        sale["failure"] = {"state": state, "step": expected, "reason": reason}
-        return advance("VOID", reason)
+    def finish(self, state, note):
+        self.sale["step"] = None
+        return self.store.set_state(self.connection, self.sale, state, note)
 
-    if expected == "RESERVE":
-        import time
+    def advance(self, step, note):
+        self.sale["step"] = step
+        return self.store.set_state(self.connection, self.sale, "PROCESSING", note, event=self.step)
 
-        if time.time() >= sale["expires"]:
-            return finish("EXPIRED", "Quote expired while waiting for execution. Nothing charged.")
-        customer = store.customer(con, sale["account"])
+    def release_after_failure(self, state, reason, note):
+        self.sale["failure"] = {"state": state, "step": self.step, "reason": reason}
+        return self.advance("RELEASE", note)
+
+    def void_authorization(self, state, reason):
+        # Void the authorization before releasing held inventory.
+        self.sale["failure"] = {"state": state, "step": self.step, "reason": reason}
+        return self.advance("VOID", reason)
+
+    def reserve_inventory(self):
+        if time.time() >= self.sale["expires"]:
+            return self.finish("EXPIRED", "Quote expired while waiting for execution. Nothing charged.")
+        customer = self.store.customer(self.connection, self.sale["account"])
         try:
-            validated = price(customer, Draft(**sale["draft"]), store.stock(con), q["revision"])
-        except Invalid as exc:
-            return finish("BLOCKED", str(exc))
-        if validated != q:
-            return finish("STALE", "Account or price book changed before reservation.")
-        if scenario == "stockout":
-            return finish("OUT_OF_STOCK", "Reservation failed. Nothing charged.")
-        for sku, qty in q["stock"].items():
-            con.execute("UPDATE stock SET qty=qty-? WHERE sku=?", (qty, sku))
-            con.execute(
-                "INSERT INTO inventory_reservations VALUES (?,?,?,?)", (sid, sku, qty, "HELD")
+            validated = price(
+                customer, Draft(**self.sale["draft"]),
+                self.store.stock(self.connection), self.quote["revision"],
             )
-        return advance("AUTHORIZE", "Eligibility revalidated and inventory held.")
-    if expected == "RELEASE":
-        for sku, qty in con.execute(
-            "SELECT sku,qty FROM inventory_reservations WHERE sale=? AND state='HELD'", (sid,)
-        ).fetchall():
-            con.execute("UPDATE stock SET qty=qty+? WHERE sku=?", (qty, sku))
-        con.execute("UPDATE inventory_reservations SET state='RELEASED' WHERE sale=?", (sid,))
-        store.log(con, sid, "RELEASE", "Released inventory without capture.")
-        return finish(sale["failure"]["state"], sale["failure"]["reason"])
-    if expected == "APPLY":
-        c = store.customer(con, sale["account"])
+        except Invalid as error:
+            return self.finish("BLOCKED", str(error))
+        if validated != self.quote:
+            return self.finish("STALE", "Account or price book changed before reservation.")
+        if self.scenario == "stockout":
+            return self.finish("OUT_OF_STOCK", "Reservation failed. Nothing charged.")
+
+        for sku, quantity in self.quote["stock"].items():
+            self.connection.execute("UPDATE stock SET qty=qty-? WHERE sku=?", (quantity, sku))
+            self.connection.execute(
+                "INSERT INTO inventory_reservations VALUES (?,?,?,?)",
+                (self.sale_id, sku, quantity, "HELD"),
+            )
+        return self.advance("AUTHORIZE", "Eligibility revalidated and inventory held.")
+
+    def release_inventory(self):
+        holds = self.connection.execute(
+            "SELECT sku,qty FROM inventory_reservations WHERE sale=? AND state='HELD'", (self.sale_id,),
+        ).fetchall()
+        for sku, quantity in holds:
+            self.connection.execute("UPDATE stock SET qty=qty+? WHERE sku=?", (quantity, sku))
+        self.connection.execute(
+            "UPDATE inventory_reservations SET state='RELEASED' WHERE sale=?", (self.sale_id,),
+        )
+        self.store.log(self.connection, self.sale_id, "RELEASE", "Released inventory without capture.")
+        failure = self.sale["failure"]
+        return self.finish(failure["state"], failure["reason"])
+
+    def apply_account_changes(self):
+        # CAPTURE committed the payment. Apply the line changes and attach its receipt.
+        customer = self.store.customer(self.connection, self.sale["account"])
         affected = []
-        for item in q["rows"]:
-            ident = item["line"] or uid("LN")
-            changed = line(ident, item["plan"], item["device"], item["installment"])
-            changed.update(
+        activation_pending = self.scenario == "activation"
+        for item in self.quote["rows"]:
+            line_id = item["line"] or new_reference("LN")
+            updated = line(line_id, item["plan"], item["device"], item["installment"])
+            updated.update(
                 monthly=item["monthly"],
                 credit=item["credit"],
                 offer=item["offer"],
-                status="Pending" if scenario == "activation" else "Active",
+                status="Pending" if activation_pending else "Active",
             )
-            c["lines"] = [changed if a["id"] == ident else a for a in c["lines"]]
-            if not item["line"]:
-                c["lines"].append(changed)
-            affected.append(ident)
-        c["version"] += 1
-        store.save_customer(con, c)
-        con.execute("UPDATE inventory_reservations SET state='ALLOCATED' WHERE sale=?", (sid,))
-        sale["affected"] = affected
-        sale["receipt"] = con.execute(
-            "SELECT receipt FROM payments WHERE sale=?", (sid,)
-        ).fetchone()[0]
-        store.log(con, sid, "ACCOUNT_UPDATED", "Account updated and receipt generated.")
-        if scenario == "activation":
-            return finish(
-                "ACTIVATION_PENDING",
-                "ACT-502 · Service dropped after capture. Retry activation only.",
-            )
-        return finish("COMPLETE", "Service verified. Receipt ready.")
+            if item["line"]:
+                customer["lines"] = [
+                    updated if existing["id"] == line_id else existing for existing in customer["lines"]
+                ]
+            else:
+                customer["lines"].append(updated)
+            affected.append(line_id)
 
-    result = invoke(con, sale, expected)
-    status = result["status"]
-    sale.setdefault("provider", {})[expected] = result
-    if expected == "RECONCILE":
-        if (
-            status != "NO_CHARGE"
-            or con.execute("SELECT 1 FROM payments WHERE sale=?", (sid,)).fetchone()
-        ):
-            return finish("REVIEW", "Escalate payment mismatch. Do not resubmit.")
-        sale["failure"] = dict(state="VOID", step="AUTHORIZE", reason="Ledger confirmed no charge.")
-        return advance("RELEASE", "Confirmed no payment was captured.")
-    if expected == "AUTHORIZE":
-        if status == "UNKNOWN":
-            return finish("REVIEW", "Uncertain authorization. Reconcile before resubmitting.")
-        if status == "DECLINED":
-            sale["failure"] = dict(state="DECLINED", step=expected, reason="Payment declined.")
-            return advance("RELEASE", "Authorization declined.")
-    if expected == "ORDER" and status == "REJECTED":
-        return compensate("ORDER_FAILED", "Order creation rejected.")
-    if expected == "PROVISION":
-        if status == "TIMEOUT":
-            return finish("PROVISION_PENDING", "ACT-502 · eSIM timed out before capture.")
-        if status == "REJECTED":
-            return compensate("PROVISION_FAILED", "eSIM rejected. Escalate to support.")
-    if status != "OK":
-        raise Invalid("Unexpected provider status. Investigate before continuing.")
-    if expected == "CAPTURE":
+        customer["version"] += 1
+        self.store.save_customer(self.connection, customer)
+        self.connection.execute(
+            "UPDATE inventory_reservations SET state='ALLOCATED' WHERE sale=?", (self.sale_id,),
+        )
+        self.sale["affected"] = affected
+        self.sale["receipt"] = self.connection.execute(
+            "SELECT receipt FROM payments WHERE sale=?", (self.sale_id,),
+        ).fetchone()[0]
+        self.store.log(self.connection, self.sale_id, "ACCOUNT_UPDATED", "Account updated and receipt generated.")
+        if activation_pending:
+            return self.finish(
+                "ACTIVATION_PENDING", "ACT-502 · Service dropped after capture. Retry activation only.",
+            )
+        return self.finish("COMPLETE", "Service verified. Receipt ready.")
+
+    def call_provider(self):
+        result = invoke(self.connection, self.sale, self.step)
+        self.sale.setdefault("provider", {})[self.step] = result
+
+        match self.step, result["status"]:
+            case "RECONCILE", status:
+                return self.reconcile_authorization(status)
+            case "AUTHORIZE", "UNKNOWN":
+                return self.finish("REVIEW", "Uncertain authorization. Reconcile before resubmitting.")
+            case "AUTHORIZE", "DECLINED":
+                return self.release_after_failure("DECLINED", "Payment declined.", "Authorization declined.")
+            case "ORDER", "REJECTED":
+                return self.void_authorization("ORDER_FAILED", "Order creation rejected.")
+            case "PROVISION", "TIMEOUT":
+                return self.finish("PROVISION_PENDING", "ACT-502 · eSIM timed out before capture.")
+            case "PROVISION", "REJECTED":
+                return self.void_authorization("PROVISION_FAILED", "eSIM rejected. Escalate to support.")
+            case "CAPTURE", "OK":
+                self.record_payment(result)
+            case _, "OK":
+                pass
+            case _:
+                raise Invalid("Unexpected provider status. Investigate before continuing.")
+
+        return self.advance(
+            NEXT_PROVIDER_STEP[self.step], f"{self.step.title()} succeeded · {result['ref'][:12]}",
+        )
+
+    def reconcile_authorization(self, status):
+        if status != "NO_CHARGE" or self.connection.execute(
+            "SELECT 1 FROM payments WHERE sale=?", (self.sale_id,),
+        ).fetchone():
+            return self.finish("REVIEW", "Escalate payment mismatch. Do not resubmit.")
+        self.sale["failure"] = {
+            "state": "VOID", "step": "AUTHORIZE", "reason": "Ledger confirmed no charge.",
+        }
+        return self.advance("RELEASE", "Confirmed no payment was captured.")
+
+    def record_payment(self, result):
         receipt = "RC-" + result["ref"][:12].upper()
-        con.execute("INSERT INTO payments VALUES (?,?,?)", (sid, q["due"], receipt))
-        store.log(con, sid, "PAYMENT", f"Recorded demo payment of {money(q['due'])}")
-        if scenario == "timeout":
-            store.log(con, sid, "TIMEOUT", "Simulated lost capture response.")
-            if invoke(con, sale, "RECONCILE")["status"] != "CAPTURED":
+        amount = self.quote["due"]
+        self.connection.execute("INSERT INTO payments VALUES (?,?,?)", (self.sale_id, amount, receipt))
+        self.store.log(self.connection, self.sale_id, "PAYMENT", f"Recorded demo payment of {money(amount)}")
+        if self.scenario == "timeout":
+            self.store.log(self.connection, self.sale_id, "TIMEOUT", "Simulated lost capture response.")
+            if invoke(self.connection, self.sale, "RECONCILE")["status"] != "CAPTURED":
                 raise Invalid("Capture reconciliation failed.")
-            store.log(con, sid, "RECONCILED", "Original capture found. No second payment.")
-    return advance(NEXT[expected], f"{expected.title()} succeeded · {result['ref'][:12]}")
+            self.store.log(self.connection, self.sale_id, "RECONCILED", "Original capture found. No second payment.")
 
 
 def run_local(store, sale):

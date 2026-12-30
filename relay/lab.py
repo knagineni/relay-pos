@@ -24,6 +24,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import NamedTuple
 
 from relay.gemma import MODEL
 from relay.local_data import database_path
@@ -36,6 +37,14 @@ GOAL = (
     "Find the cheapest qualifying option."
 )
 PLANS = {"Lite": (10, 3500), "Plus": (40, 5000), "Max": (100, 6500)}
+QUOTE_LIFETIME = 15 * 60
+
+
+class SavedSale(NamedTuple):
+    scenario: str
+    quote: dict
+    state: str
+    expires: int
 
 
 def money(cents):
@@ -157,7 +166,7 @@ def start(db, case, quote):
     sid = uuid.uuid4().hex[:12]
     db.execute(
         "INSERT INTO sales VALUES(?,?,?,?,?)",
-        (sid, case, json.dumps(quote), "QUOTED", int(time.time()) + 900),
+        (sid, case, json.dumps(quote), "QUOTED", int(time.time()) + QUOTE_LIFETIME),
     )
     event(db, sid, "QUOTED v1")
     return sid
@@ -169,7 +178,8 @@ def load(db, sid):
     ).fetchone()
     if not row:
         raise ValueError("Sale ID not found. Run from the original folder.")
-    return row[0], json.loads(row[1]), row[2], row[3]
+    scenario, quote, state, expires = row
+    return SavedSale(scenario, json.loads(quote), state, expires)
 
 
 def receipt(db, sid):
@@ -184,62 +194,60 @@ def status(db, sid, label):
 
 
 def reconcile(db, sid):
-    # Query by sale ID. Never resend an ambiguous request.
-    if load(db, sid)[2] != "SENT":
-        return load(db, sid)[2]
+    # Query by sale ID when the simulated response is lost.
+    sale = load(db, sid)
+    if sale.state != "SENT":
+        return sale.state
     return status(db, sid, "CONFIRMED" if receipt(db, sid) else "MANUAL_REVIEW")
 
 
 def submit(db, sid, version, approve):
-    # Compare and transition under a lock so a duplicate click cannot submit twice.
-    db.execute("BEGIN IMMEDIATE")
-    try:
-        case, q, state, expiry = load(db, sid)
-        if state != "QUOTED":
-            return state
-        if q["version"] != version:
+    # Commit consent under a lock so duplicates cannot send the same sale twice.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        sale = load(db, sid)
+        quote = sale.quote
+        if sale.state != "QUOTED":
+            return sale.state
+        if quote["version"] != version:
             return "STALE_APPROVAL"
         if not approve:
             return status(db, sid, "DECLINED")
-        if time.time() >= expiry:
+        if time.time() >= sale.expires:
             return status(db, sid, "EXPIRED")
-        # Inject a service price change after quote display, before submission.
-        if case == "changed" and version == 1:
-            q.update(service=q["service"] + 500, version=2)
+        if sale.scenario == "changed" and version == 1:
+            quote.update(service=quote["service"] + 500, version=2)
             db.execute(
                 "UPDATE sales SET quote=?, expires=? WHERE id=?",
-                (json.dumps(q), int(time.time()) + 900, sid),
+                (json.dumps(quote), int(time.time()) + QUOTE_LIFETIME, sid),
             )
             event(db, sid, "PRICE_CHANGED → QUOTED v2, fresh approval required")
             return "REQUOTE"
-        if q["service"] + q["device"] >= q["current"] or q["gb"] < 30:
+        if quote["service"] + quote["device"] >= quote["current"] or quote["gb"] < 30:
             return status(db, sid, "POLICY_BLOCK")
         event(db, sid, f"SIMULATED_CONSENT v{version}")
         status(db, sid, "SENT")
-    except BaseException:
-        db.rollback()
-        raise
-    finally:
-        if db.in_transaction:
-            db.commit()
+
     # The synthetic order store commits separately from the workflow.
-    if case != "unknown":
-        db.execute("INSERT INTO orders VALUES(?,?,?)", (sid, "DEMO-" + sid.upper(), json.dumps(q)))
-    if case in ("timeout", "unknown"):
+    if sale.scenario != "unknown":
+        db.execute("INSERT INTO orders VALUES(?,?,?)", (sid, "DEMO-" + sid.upper(), json.dumps(quote)))
+    if sale.scenario in ("timeout", "unknown"):
         event(db, sid, "RESPONSE_LOST → LOOK_UP_SALE_ID")
     return reconcile(db, sid)
 
 
-def show(q):
-    total = q["service"] + q["device"]
-    print(f"\nQuote v{q['version']} · {q['line']} · {q['sku']} · {q['plan']} {q['gb']} GB")
+def show(quote):
+    total = quote["service"] + quote["device"]
     print(
-        f"Service {money(q['service'])} + phone {money(q['device'])} = "
-        f"{money(total)}/month for {q['months']} months"
+        f"\nQuote v{quote['version']} · {quote['line']} · {quote['sku']} · {quote['plan']} {quote['gb']} GB"
     )
     print(
-        f"Then {money(q['service'])}/month if unchanged. Savings during financing "
-        f"{money(q['current'] - total)}/month. Fictional prices exclude taxes and fees."
+        f"Service {money(quote['service'])} + phone {money(quote['device'])} = "
+        f"{money(total)}/month for {quote['months']} months"
+    )
+    print(
+        f"Then {money(quote['service'])}/month if unchanged. Savings during financing "
+        f"{money(quote['current'] - total)}/month. Fictional prices exclude taxes and fees."
     )
 
 
@@ -285,14 +293,16 @@ def run(args):
             sid = start(db, args.case, quote)
         print(f"Resume: python3 retail_workflow.py --resume {sid}")
         while True:
-            _case, quote, state, expiry = load(db, sid)
+            sale = load(db, sid)
+            quote = sale.quote
+            state = sale.state
             if state == "SENT":
                 state = reconcile(db, sid)
             if state != "QUOTED":
                 break
             show(quote)
             policy_help(knowledge, "QUOTED" if quote["version"] == 1 else "REQUOTE")
-            if time.time() >= expiry:
+            if time.time() >= sale.expires:
                 state = submit(db, sid, quote["version"], True)
                 break
             try:

@@ -1,3 +1,5 @@
+// Mounts the React workspace into the page served from index.html.
+
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 

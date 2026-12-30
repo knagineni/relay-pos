@@ -1,3 +1,5 @@
+# Run the password-protected demo behind Caddy, with a SQLite ledger and PostgreSQL policy search.
+
 services:
   relay:
     build:

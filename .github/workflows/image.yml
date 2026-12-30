@@ -1,3 +1,5 @@
+# Manually publish a multi-architecture enterprise demo image to GitHub Container Registry.
+
 name: Build and publish a demo image
 on: workflow_dispatch
 permissions:

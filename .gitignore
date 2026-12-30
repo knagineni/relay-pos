@@ -1,3 +1,5 @@
+# Keep local environments, databases, build output and test artifacts out of source control.
+
 .venv/
 __pycache__/
 *.py[cod]

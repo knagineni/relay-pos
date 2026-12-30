@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+# Include named root files and approved source types from each project directory.
 FILES = (
     ".dockerignore",
     ".gitignore",
@@ -32,6 +33,7 @@ FILES = (
 SOURCES = {
     ".github/workflows": {".yml", ".yaml"},
     "deploy": {".yaml", ".yml"},
+    "deploy/salesforce": {".cls", ".json", ".xml"},
     "docs": {".md"},
     "relay": {".py"},
     "requirements": {".txt"},
@@ -69,6 +71,7 @@ def build(root=ROOT):
         archive = Path(tmp) / target.name
         with ZipFile(archive, "w") as output:
             for relative in sources(root):
+                # ZipInfo supplies a fixed timestamp. Normalize permissions for reproducible builds.
                 info = ZipInfo("relay-pos/" + relative.as_posix())
                 info.create_system = 3
                 info.external_attr = 0o100644 << 16

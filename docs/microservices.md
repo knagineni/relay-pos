@@ -14,6 +14,8 @@ For a local pilot, follow the [installation steps](../README.md#run-the-local-en
 | Keycloak or another OIDC provider | Staff identity and role claims. Commerce enforces the declared store and role. |
 | MuleSoft | Optional sandbox endpoint for checkout provider operations. |
 
+The optional [Agent Gateway](agent-gateway.md) gives Microsoft Copilot Studio and Salesforce Agentforce their own read-only tools for the split deployment.
+
 The browser sends a question to Commerce after the staff member verifies the customer. Commerce passes the staff, store and account scope to Copilot. Copilot uses that scope for tools, follow-ups and run history. Loading a proposal sends the cart and run ID back to Commerce, which reprices the cart and checks it against the verified proposal. A staff approval with customer consent starts checkout. An order can still be quoted manually during a Copilot outage.
 
 ## Run the container deployment

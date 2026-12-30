@@ -70,6 +70,7 @@ def publish_one(store, producer, topic):
     )
     if producer.flush(30) or outcome != [None]:
         raise RuntimeError("Kafka did not acknowledge the outbox event")
+    # A crash before this commit can redeliver the event with the same ID.
     with store.tx() as db:
         db.execute(
             "INSERT INTO outbox_published(id,published_at) VALUES (?,?) "

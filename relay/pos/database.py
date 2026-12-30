@@ -30,6 +30,7 @@ SCHEMA = (
 
 
 class Postgres:
+    """Adapt the shared SQL statements to psycopg's parameter placeholders."""
     def __init__(self, db):
         self.db = db
 
@@ -58,6 +59,7 @@ class Database:
 
     @contextmanager
     def tx(self, write=True, *, initialize=False):
+        """Provide a consistent read snapshot or serialize a write for this store."""
         if self.dsn:
             import psycopg
             from psycopg import sql

@@ -27,6 +27,7 @@ class Operation(BaseModel):
 
 
 def execute(con, op):
+    """Return the saved outcome for a repeated reference and action."""
     key = op.reference + ":" + op.action
     payload = op.model_dump_json()
 
@@ -80,6 +81,7 @@ def execute(con, op):
 
 
 def invoke(con, sale, action):
+    # The sale correlation stays stable across checkout generations and provider transports.
     op = Operation(
         reference=sale["correlation"],
         action=action,

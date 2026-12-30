@@ -1,3 +1,5 @@
+// Displays a saved order, collects consent for its current quote and exposes state-specific recovery actions.
+
 import { Clock3, Sparkles, Printer, ShieldCheck } from "lucide-react";
 import type { Data, Audit, Sale } from "../types";
 import { stamp, state } from "../format";

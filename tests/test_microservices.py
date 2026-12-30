@@ -1,3 +1,5 @@
+"""Exercise the Commerce and Copilot HTTP contracts using in-process transports."""
+
 import json
 import tempfile
 import unittest

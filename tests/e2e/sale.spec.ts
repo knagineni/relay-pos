@@ -1,3 +1,5 @@
+// Exercises the preview UI from Copilot proposal through checkout, recovery and policy lookup.
+
 import {test,expect} from '@playwright/test'
 test('Copilot, repricing, consent and receipt', async ({page})=>{
  await page.goto('/')

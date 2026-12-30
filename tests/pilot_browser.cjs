@@ -1,3 +1,5 @@
+// Runs the authenticated browser flow against the pilot started by pilot_browser.py.
+
 const { chromium, expect } = require("@playwright/test");
 const { readFileSync } = require("node:fs");
 

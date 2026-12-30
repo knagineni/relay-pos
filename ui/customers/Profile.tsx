@@ -1,3 +1,5 @@
+// Summarizes the selected customer's lines, current bill and account status.
+
 import { Search, ChevronDown, LockKeyhole, UserPlus } from "lucide-react";
 import type { Customer } from "../types";
 import { usd } from "../format";

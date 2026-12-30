@@ -1,3 +1,5 @@
+// Renders clickable order rows shared by the Orders and Support views.
+
 import { ReceiptText, ArrowUpRight } from "lucide-react";
 import type { Sale } from "../types";
 import { usd, stamp } from "../format";

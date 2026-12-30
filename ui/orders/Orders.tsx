@@ -1,3 +1,5 @@
+// Searches order references and filters the order list by quotes awaiting approval.
+
 import { Search, RefreshCw } from "lucide-react";
 import type { Sale } from "../types";
 import { OrderList } from "./OrderList";

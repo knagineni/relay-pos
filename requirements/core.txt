@@ -1,3 +1,5 @@
+# Dependencies for the browser preview, API and read-only Copilot.
+
 fastapi>=0.115,<1
 httpx>=0.28,<1
 pydantic>=2.10,<3

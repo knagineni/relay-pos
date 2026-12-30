@@ -44,6 +44,7 @@ async def dispatch(client, store, sale):
     if sale.get("executor") != "temporal":
         return
     try:
+        # The persisted workflow ID is stable for retries within a recovery generation.
         await client.start_workflow(
             Checkout.run,
             args=[sale["id"], sale["generation"], sale["step"]],

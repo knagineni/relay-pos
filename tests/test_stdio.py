@@ -1,3 +1,5 @@
+"""Launch the MCP entry point as a subprocess and exercise its stdio protocol."""
+
 import os
 import sys
 import tempfile

@@ -1,0 +1,13 @@
+# Optional agent connector gateway alongside the standard split deployment.
+services:
+  agent-gateway:
+    image: relay-commerce:local
+    command: ["python", "-m", "uvicorn", "relay.agent_gateway.api:factory", "--factory", "--host", "0.0.0.0", "--port", "8018"]
+    environment:
+      RELAY_COMMERCE_URL: "http://commerce:8018"
+      RELAY_COPILOT_TO_COMMERCE_TOKEN: "${RELAY_COPILOT_TO_COMMERCE_TOKEN:?Set the Copilot service token}"
+      RELAY_AGENT_SCOPE_SECRET: "${RELAY_AGENT_SCOPE_SECRET:?Set a distinct connector signing secret}"
+    ports: ["127.0.0.1:${RELAY_AGENT_GATEWAY_PORT:-8027}:8018"]
+    networks: [agent]
+    depends_on: [commerce]
+    restart: unless-stopped

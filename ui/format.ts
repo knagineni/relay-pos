@@ -1,3 +1,5 @@
+// Formats API amounts in cents, timestamps in Unix seconds and ledger status strings for display.
+
 export const usd = (n: number) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",

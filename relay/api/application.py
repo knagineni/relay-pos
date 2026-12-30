@@ -15,6 +15,7 @@ from relay.security.access import Access
 from relay.service_auth import copilot_tokens
 
 from . import assets, copilot_tools, policies, sales
+from .copilot import Copilot
 
 
 def create_app(index, store=None):
@@ -40,6 +41,7 @@ def create_app(index, store=None):
     @api.middleware("http")
     async def guard(request: Request, call_next):
         if remote and request.url.path.startswith(TOOLS_PREFIX):
+            # Private tool routes validate their service credential and account scope.
             return await call_next(request)
         if access.oidc and access.oidc.local and (
             not request.client
@@ -78,7 +80,9 @@ def create_app(index, store=None):
     async def invalid(request, err):
         return JSONResponse({"detail": str(err)}, status_code=409)
 
-    sales.attach(api, index, store, access, remote=remote)
+    copilot = Copilot(index, store, access, remote)
+    copilot.attach(api)
+    sales.attach(api, index, store, access, copilot)
     policies.attach(api, index)
     assets.attach(api)
     if access.oidc:

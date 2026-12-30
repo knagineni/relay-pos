@@ -1,8 +1,13 @@
 """Validated sale drafts and domain errors."""
 
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+def new_reference(prefix):
+    return f"{prefix}-{uuid4().hex[:12].upper()}"
 
 
 class Invalid(ValueError):

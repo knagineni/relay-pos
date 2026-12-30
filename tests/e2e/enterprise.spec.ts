@@ -1,3 +1,5 @@
+// Exercises provisioning recovery before payment capture through the preview UI.
+
 import { test, expect } from "@playwright/test";
 
 test("Pre-capture failure and retry", async ({ page }) => {

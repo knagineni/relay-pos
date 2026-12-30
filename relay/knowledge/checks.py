@@ -1,3 +1,5 @@
+"""Run six known policy queries as a startup and CLI retrieval smoke check."""
+
 def check(index):
     cases = [
         ("account lock upgrade eligibility", "UPG-101"),

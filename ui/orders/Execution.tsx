@@ -1,3 +1,5 @@
+// Explains execution and recovery status and shows saved quote and provider evidence.
+
 import type { Sale } from "../types";
 import { state, usd } from "../format";
 

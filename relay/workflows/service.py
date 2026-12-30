@@ -1,4 +1,4 @@
-"""Approval commits before dispatch. A missing Temporal worker never triggers a local fallback."""
+"""Commit staff decisions before local execution or dispatch through the Temporal worker."""
 
 import os
 
@@ -20,6 +20,7 @@ class TransactionService:
         if sale["executor"] != self.mode:
             raise Invalid("Resume on the original transaction engine.")
         if self.mode == "temporal":
+            # The worker discovers approved sales by polling the committed ledger.
             return sale
         try:
             return run_local(self.store, sale)

@@ -3,10 +3,11 @@
 import asyncio
 import logging
 import time
+from itertools import pairwise
 from typing import TypedDict
 
 from relay.mcp.client import tool_session
-from relay.pos.store import uid
+from relay.pos.models import new_reference
 
 from .nodes import Nodes, Request
 from .routing import route
@@ -42,51 +43,79 @@ class State(TypedDict, total=False):
 
 
 async def execute(nodes, engine, state):
+    """Run one set of named steps in either engine."""
+    account_read = ("account_read", nodes.customer)
+    verify = ("verify", nodes.verify)
+    branches = {
+        "products": (
+            ("products", nodes.products),
+            ("promotions", nodes.promotions),
+            ("inventory", nodes.inventory),
+            ("pricing", nodes.pricing),
+        ),
+        "knowledge": (("knowledge", nodes.knowledge),),
+    }
+
     if engine == "LangGraph":
         graph = StateGraph(State)
-        for name, fn in (
-            ("account_read", nodes.customer),
-            ("products", nodes.products), ("promotions", nodes.promotions),
-            ("inventory", nodes.inventory), ("pricing", nodes.pricing),
-            ("knowledge", nodes.knowledge), ("verify", nodes.verify),
-        ):
-            graph.add_node(name, fn)
-        graph.add_edge(START, "account_read")
-        graph.add_conditional_edges("account_read", route, ["products", "knowledge"])
-        graph.add_edge("products", "promotions")
-        graph.add_edge("promotions", "inventory")
-        graph.add_edge("inventory", "pricing")
-        graph.add_edge("pricing", "verify")
-        graph.add_edge("knowledge", "verify")
-        graph.add_edge("verify", END)
+        graph.add_node(*account_read)
+        graph.add_node(*verify)
+        graph.add_edge(START, account_read[0])
+        graph.add_conditional_edges(account_read[0], route, list(branches))
+        for branch in branches.values():
+            for name, handler in branch:
+                graph.add_node(name, handler)
+            for previous, following in pairwise((*branch, verify)):
+                graph.add_edge(previous[0], following[0])
+        graph.add_edge(verify[0], END)
         return await graph.compile().ainvoke(state, {"recursion_limit": 10})
 
     state.update(await nodes.customer(state))
-    steps = (
-        (nodes.products, nodes.promotions, nodes.inventory, nodes.pricing)
-        if route(state) == "products" else (nodes.knowledge,)
-    )
-    for step in steps:
-        state.update(await step(state))
+    for _, handler in branches[route(state)]:
+        state.update(await handler(state))
     state.update(await nodes.verify(state))
     return state
 
 
+class ToolBudget:
+    """Count attempts for one run, including its single retry for each timeout."""
+
+    def __init__(self, trace):
+        self.trace = trace
+        self.attempts = 0
+        self.call = None
+
+    async def invoke(self, name, **kwargs):
+        if self.call is None:
+            raise RuntimeError("Copilot tool session has not started")
+        for attempt in range(2):
+            if self.attempts >= MAX_TOOL_ATTEMPTS:
+                raise RuntimeError("Copilot tool budget exhausted")
+            self.attempts += 1
+            try:
+                async with asyncio.timeout(TOOL_TIMEOUT):
+                    return await self.call(name, **kwargs)
+            except TimeoutError:
+                self.trace("Tool timeout", name)
+                if attempt == 1:
+                    raise
+
+
 async def assist(store, index, request: Request, force_plain=False, *, actor="preview", open_tools=None):
-    started = time.time()
-    begin = time.monotonic()
-    logs = []
+    started_at = time.time()
+    started_clock = time.monotonic()
+    events = []
     engine = "LangGraph" if StateGraph and not force_plain else "Python preview"
     record = {
-        "id": uid("RUN"),
+        "id": new_reference("RUN"),
         "account": request.account,
         "actor": actor,
         "question": request.question,
         "sale": request.sale,
         "engine": engine,
-        "time": started,
+        "time": started_at,
         "workflow_version": 1,
-        "trace": logs,
+        "trace": events,
         "status": "failed",
         "planner": "Unavailable",
         "intent": None,
@@ -98,42 +127,29 @@ async def assist(store, index, request: Request, force_plain=False, *, actor="pr
     }
 
     def trace(node, detail):
-        logs.append({"node": node, "detail": detail, "ms": round(1000 * (time.monotonic() - begin))})
+        elapsed_ms = round(1000 * (time.monotonic() - started_clock))
+        events.append({"node": node, "detail": detail, "ms": elapsed_ms})
 
     def prior_run(account, run):
         previous = store.prior_run(account, run)
-        if previous and previous.get("actor") == actor and started - previous["time"] <= CONTEXT_SECONDS:
+        if previous and previous.get("actor") == actor and started_at - previous["time"] <= CONTEXT_SECONDS:
             return previous
         return None
 
-    attempts = 0
-    call = None
-
-    async def bounded_call(name, **kwargs):
-        nonlocal attempts
-        if call is None:
-            raise RuntimeError("Copilot tool session has not started")
-        for retry in range(2):
-            if attempts >= MAX_TOOL_ATTEMPTS:
-                raise RuntimeError("Copilot tool budget exhausted")
-            attempts += 1
-            try:
-                async with asyncio.timeout(TOOL_TIMEOUT):
-                    return await call(name, **kwargs)
-            except TimeoutError:
-                trace("Tool timeout", name)
-                if retry:
-                    raise
-
+    budget = ToolBudget(trace)
+    nodes = Nodes(request, budget.invoke, trace, engine, prior_run)
     try:
         async with asyncio.timeout(RUN_TIMEOUT):
-            nodes = Nodes(request, bounded_call, trace, engine, prior_run)
-            initial = await nodes.supervise({})
+            # Some requests can be answered before opening account-scoped tools.
+            initial = await nodes.supervise()
             if initial.get("reply"):
                 output = {**initial, **await nodes.verify(initial)}
             else:
-                session = open_tools(trace) if open_tools else tool_session(store, index, request.account, trace)
+                session = (
+                    open_tools(trace) if open_tools else tool_session(store, index, request.account, trace)
+                )
                 async with session as call:
+                    budget.call = call
                     output = await execute(nodes, engine, initial)
         record.update({key: output.get(key) for key in (
             "planner", "intent", "reply", "evidence", "inventory", "proposal", "transaction", "plan"
@@ -155,8 +171,9 @@ async def assist(store, index, request: Request, force_plain=False, *, actor="pr
                 "Copilot run %s failed (%s)", record["id"], type(exc).__name__,
             )
     finally:
+        # Persist outcomes even on cancellation so Activity can show what happened.
         trace("Run", record["status"])
-        record["duration_ms"] = logs[-1]["ms"]
-        record["tool_attempts"] = attempts
+        record["duration_ms"] = events[-1]["ms"]
+        record["tool_attempts"] = budget.attempts
         store.trace(record)
     return record

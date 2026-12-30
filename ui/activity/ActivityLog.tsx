@@ -1,9 +1,9 @@
 // Switches between Copilot run traces and audit events returned in the store snapshot.
 
-import type { Run, Audit } from "../types";
+import type { CopilotRun, AuditEvent } from "../workspaceTypes";
 import { stamp, state } from "../format";
-import { Trace } from "../copilot/Trace";
-import { InventoryTable } from "../copilot/InventoryTable";
+import { CopilotTrace } from "../copilot/CopilotTrace";
+import { EquipmentInventory } from "../copilot/EquipmentInventory";
 
 export function ActivityLog({
   events,
@@ -11,8 +11,8 @@ export function ActivityLog({
   showRuns,
   show,
 }: {
-  events: Audit[];
-  traces: Run[];
+  events: AuditEvent[];
+  traces: CopilotRun[];
   showRuns: boolean;
   show: (v: boolean) => void;
 }) {
@@ -35,8 +35,8 @@ export function ActivityLog({
               </small>
               <h3>{r.question}</h3>
               <p>{r.reply}</p>
-              <InventoryTable items={r.inventory} />
-              <Trace run={r} />
+              <EquipmentInventory items={r.inventory} />
+              <CopilotTrace run={r} />
             </div>
           ))
         ) : (

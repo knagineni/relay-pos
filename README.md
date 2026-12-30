@@ -1,6 +1,6 @@
 # Relay POS
 
-Relay POS is a **synthetic wireless sales demo**. Accounts, prices, inventory, payments and activations are fictional. It has no carrier connection. Use synthetic data only.
+Relay POS is a **synthetic wireless sales demo**. The catalog uses familiar phone models with fictional prices, inventory, accounts, payments and activations. It has no carrier connection. Use synthetic data only.
 
 ## Choose a demo
 
@@ -35,13 +35,23 @@ For other policy search modes, stop the preview, install `requirements.txt`, and
 
 Both modes download a model on first use. All three modes include the sales workflow and support tools.
 
+### Demo rate plans
+
+| Wireless rate plan | Monthly service per line | Hotspot allowance |
+| --- | ---: | ---: |
+| Unlimited Value | $40 | 10 GB |
+| Unlimited Extra | $60 | 50 GB |
+| Unlimited Premium | $80 | 100 GB |
+
+A Pixel 9 equipment upgrade on Unlimited Extra is **$80 per month** before tax. That is $60 for service plus a $20 equipment installment over 36 months. The upgrade fee is **$30 due today**. After the installments end, monthly service is **$60**. Figures are fixed for the demo. Wireless terminology follows public plan and upgrade guides. [AT&T wireless plans](https://www.att.com/plans/wireless/) · [AT&T upgrade eligibility](https://www.att.com/support/article-modal/wireless/KM1002380/)
+
 ### Try a sale
 
-1. Keep **Maya Chen** selected. In **Sales copilot**, choose **Upgrade with 30 GB under $80**, then load the proposed Aero 12 and Plus plan.
-2. In **Sale summary**, choose **Price changes**. Review the revised quote, select simulated consent and approve again to get a receipt.
+1. Keep **Maya Chen** selected. In **Sales copilot**, choose **Upgrade equipment with 50 GB hotspot under $90**, then load the proposed Google Pixel 9 and Unlimited Extra plan.
+2. In **Order estimate**, choose **Price changes**. Review the revised quote, select simulated consent and approve again to get a receipt.
 3. Open **Activity** to see the trace. For a recovery example, switch to **Elias Rivera**, choose **Activation fails**, complete a sale and select **Retry activation only** in **Support**.
 
-Only approval can trigger a synthetic charge. Aero Mini is intentionally out of stock; AC-1003 is locked. Quotes expire after 15 minutes.
+Only approval can trigger a synthetic charge. iPhone 13 mini is intentionally out of stock; AC-1003 is locked. Quotes expire after 15 minutes.
 
 ### Optional local Gemma 4
 
@@ -80,7 +90,7 @@ The root [Dockerfile](Dockerfile) and [Render blueprint](render.yaml) build the 
 
 The free service can take about a minute to wake after idle time. Its local data resets after a restart or redeploy, and viewers share the current synthetic session. The preview cannot run the 6.1 GB Gemma 4 model on Render's free instance. [Render free plan limits](https://render.com/docs/free).
 
-If an older Render service still builds the PostgreSQL image, deploy the latest commit. Services configured for `deploy/Dockerfile.render` can keep that path.
+Set the Dockerfile path to `./Dockerfile` if your Render service uses a custom path.
 
 ## Other commands
 
@@ -103,18 +113,30 @@ The private Compose demo needs `RELAY_HOST`, `RELAY_PASSWORD` and `PGPASSWORD` s
 | [app.py](app.py) | Local web and policy-search CLI. It selects the policy backend and starts the preview or runs a policy query. |
 | [webapp.py](webapp.py) | Uvicorn factory used by the deployment images and pilot. It reads the runtime configuration from the environment. |
 | [relay/demo.py](relay/demo.py) | Local pilot launcher. It orchestrates the services, creates demo staff credentials and provides the command for issuing customer codes. |
-| [retail_workflow.py](retail_workflow.py) | Standalone terminal exercise implemented in [relay/lab.py](relay/lab.py). It has its own synthetic data and journal. |
 | [tools_server.py](tools_server.py) | Standalone MCP server over stdio. It registers a fixed set of read tools for the configured account. |
 | [scripts/package.py](scripts/package.py) | Reproducible source ZIP built from an explicit set of project files and source types. |
 
-### Follow a request
+### Domain map
 
-1. [ui/main.tsx](ui/main.tsx) mounts the React workspace in [App.tsx](ui/App.tsx). [useCart](ui/sales/useCart.ts) tracks edits, estimates and retry keys. [useCheckout](ui/orders/useCheckout.ts) manages quote decisions and watches processing orders. [useCopilot](ui/copilot/useCopilot.ts) sends questions and tracks their context. [ui/api.ts](ui/api.ts) sends the customer verification reference with each request.
-2. [relay/api/application.py](relay/api/application.py) wires FastAPI together. [sales.py](relay/api/sales.py) handles store data, quotes and decisions. [copilot.py](relay/api/copilot.py) handles assistant requests and run history. [relay/security/](relay/security/) handles staff identity, permissions, verification and account visibility.
-3. `/api/estimate` calls [pricing.py](relay/pos/pricing.py) to validate line changes and calculate the whole account bill in cents. `/api/quotes` calls [quotes.py](relay/pos/quotes.py) to save an expiring quote under a reusable sale key. [store.py](relay/pos/store.py) keeps those changes in the Commerce ledger.
-4. [checkout.py](relay/pos/checkout.py) validates the quote revision at approval and commits the sale as `PROCESSING`. Preview executes it immediately. In the Temporal pilot, [worker.py](relay/workflows/worker.py) dispatches the committed sale. Both engines use [steps.py](relay/workflows/steps.py) for inventory, provider actions and recovery. [relay/integrations/](relay/integrations/) supplies the synthetic provider and MuleSoft adapter. [publisher.py](relay/events/publisher.py) can publish committed audit events to Kafka.
-5. [workflow.py](relay/langgraph/workflow.py) runs the same Copilot steps in preview and LangGraph. Account-scoped operations come from [relay/tools/](relay/tools/) through [relay/mcp/](relay/mcp/). The browser can load a proposed cart and save it through the normal quote endpoint. In split mode, [relay/copilot/](relay/copilot/) stores the run history and calls [Commerce's private read API](relay/api/copilot_tools.py).
-6. Policy search reads the fictional articles in [policies.json](relay/knowledge/policies.json). Each article has a code, topic, title and body, with optional region and effective dates. [index.py](relay/knowledge/index.py) filters by those fields and ranks eligible articles. [embeddings.py](relay/knowledge/embeddings.py) supplies BGE vectors in the semantic modes, and [gemma.py](relay/gemma.py) provides optional Ollama routing and policy summaries. The standalone policy page lives in [ui/policies.html](ui/policies.html).
+| Wireless retail concept | Where to look |
+| --- | --- |
+| **Wireless account and line of service** | Account lookup, verification and selected-line context live in [ui/accounts](ui/accounts). The [Commerce ledger](relay/commerce/ledger.py) reads and writes the account and its lines. [relay/access](relay/access) checks staff permissions and account access. |
+| **Rate plan and equipment** | The [catalog](relay/commerce/catalog.py) describes plans, equipment and offers. The [price book](relay/commerce/price_book.py) supplies rates, installment terms and credits. [LineConfiguration](ui/quotes/LineConfiguration.tsx) displays the options. |
+| **Cart, estimate and quote** | A cart records proposed line changes. [Cart pricing](relay/commerce/cart_pricing.py) calculates the estimated monthly bill and due-today amount. A [saved quote](relay/commerce/quotes.py) records those terms as an expiring revision. [OrderEstimate](ui/quotes/OrderEstimate.tsx) renders the breakdown. |
+| **Order, payment and activation** | [Order decisions](relay/commerce/order_decisions.py) record consent or select a recovery action. [Order execution](relay/order_execution) handles the committed inventory, payment and activation steps locally or through Temporal. [ui/orders](ui/orders) shows receipts and recovery actions. |
+| **Sales Copilot and policy** | [relay/copilot](relay/copilot) routes questions, compares carts and verifies proposals through [account-scoped queries](relay/commerce/account_queries.py). [relay/policies](relay/policies) filters and ranks the [policy articles](relay/policies/articles.json). |
+
+### Interfaces and operational code
+
+| Boundary | Where to look |
+| --- | --- |
+| **Retail workspace** | [App.tsx](ui/App.tsx) coordinates account selection, the cart and the order. [workspaceTypes.ts](ui/workspaceTypes.ts) names response shapes as wireless accounts, quote revisions, orders and Copilot runs. |
+| **HTTP and agent tools** | [Workspace API](relay/api/workspace_app.py) attaches the commerce, Copilot and policy routes. [MCP tool server](relay/mcp/tool_server.py) exposes account-scoped read tools. [Agent gateway](relay/agent_gateway/tool_routes.py) adapts those operations to Microsoft and Salesforce. |
+| **Access and verification** | [Account access](relay/access/account_access.py) enforces staff permissions and account visibility. [Verification codes](relay/access/verification_codes.py) manage customer verification and [service credentials](relay/access/service_credentials.py) scope private API calls. |
+| **Providers and audit events** | [Order operations](relay/providers/order_operations.py) bridge the worker to payment, order and eSIM providers. [Kafka publisher](relay/events/kafka_publisher.py) reads committed audit events. [Workspace activity](ui/activity/ActivityLog.tsx) displays transaction history and Copilot runs. |
+| **Deployment and compatibility** | The [pilot launcher](relay/demo.py) and [Compose services](deploy/compose.services.yaml) use the domain entry points. Previously documented module commands forward to the same implementations. |
+
+Use domain names in the source and keep wire names at the interface. For example, `/api/sales/{sid}` looks up a checkout record in the Commerce ledger. A cart draft contains proposed line changes, a quote revision records estimated terms, and approval authorizes order execution.
 
 ### Build, deployment and tests
 

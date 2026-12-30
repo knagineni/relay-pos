@@ -10,14 +10,15 @@ import httpx
 from fastapi.testclient import TestClient
 
 from relay.agent_gateway.__main__ import issue_for_staff
-from relay.agent_gateway.api import create_app as create_gateway
-from relay.agent_gateway.connectors import connector_spec
-from relay.agent_gateway.credentials import KEY_HEADER, KEY_LIFETIME, Platform
-from relay.api.application import create_app
-from relay.knowledge.index import Index
-from relay.pos.models import Draft
-from relay.pos.store import Store
-from relay.security.issue import issue
+from relay.agent_gateway.tool_routes import create_app as create_gateway
+from relay.agent_gateway.connector_specs import connector_spec
+from relay.agent_gateway.connector_keys import KEY_HEADER, KEY_LIFETIME, Platform
+from relay.api.workspace_app import create_app
+from relay.policies.index import Index
+from relay.commerce.cart import CartDraft
+from relay.commerce.ledger import CommerceLedger
+from relay.order_execution.service import OrderExecutionService
+from relay.access.verification_codes import issue
 
 
 class AgentGateway(unittest.TestCase):
@@ -36,7 +37,8 @@ class AgentGateway(unittest.TestCase):
             "RELAY_COPILOT_TO_COMMERCE_TOKEN": token,
             "RELAY_INTERNAL_HOST": "commerce",
         }))
-        self.store = Store(Path(directory) / "commerce.sqlite3", store_id="014")
+        self.store = CommerceLedger(Path(directory) / "commerce.sqlite3", store_id="014")
+        self.checkout = OrderExecutionService(self.store)
         commerce = create_app(Index("preview"), self.store)
         self.commerce = self.enterContext(TestClient(commerce))
         self.gateway = self.enterContext(TestClient(create_gateway(
@@ -65,24 +67,24 @@ class AgentGateway(unittest.TestCase):
         path = "/v1/microsoft/cart-preview"
         price = self.gateway.post(path, headers=auth, json=draft)
         self.assertEqual(price.status_code, 200, price.text)
-        self.assertEqual(price.json()["monthly_cents"], 7000)
+        self.assertEqual(price.json()["monthly_cents"], 8000)
         self.assertTrue(price.json()["within_monthly_budget"])
         self.assertTrue(price.json()["meets_data_requirement"])
         over = self.gateway.post(path, headers=auth, json={
-            **draft, "maximum_monthly_cents": 6000, "minimum_data_gb": 50,
+            **draft, "maximum_monthly_cents": 6000, "minimum_data_gb": 100,
         }).json()
         self.assertFalse(over["within_monthly_budget"])
         self.assertFalse(over["meets_data_requirement"])
         self.assertEqual(self.gateway.post(path, headers=auth, json={**draft, "account": "AC-1002"}).status_code, 422)
-        self.assertEqual(self.store.snapshot()["sales"], [])
+        self.assertEqual(self.store.workspace_snapshot()["sales"], [])
 
     def test_salesforce_investigates_only_the_verified_account(self):
         auth = self.credential(Platform.SALESFORCE, "support")
         for account in ("AC-1001", "AC-1002"):
-            self.store.quote(Draft(account=account, scenario="provision", items=[
+            self.store.save_quote(CartDraft(account=account, scenario="provision", items=[
                 {"action": "add", "sku": "air", "plan": "Plus"},
             ]), key="S-" + account)
-            self.store.decide("S-" + account, 1, "approve")
+            self.checkout.decide("S-" + account, 1, "approve")
         path = "/v1/salesforce/order-investigation"
         response = self.gateway.post(path, headers=auth, json={"sale_id": "S-AC-1001"})
         self.assertEqual(response.status_code, 200, response.text)
@@ -93,7 +95,7 @@ class AgentGateway(unittest.TestCase):
         self.assertNotIn("note", order["events"][0])
         for sale_id in ("S-AC-1002", "S-missing"):
             self.assertEqual(self.gateway.post(path, headers=auth, json={"sale_id": sale_id}).status_code, 404)
-        self.assertEqual(self.store.view("S-AC-1001")["state"], "PROVISION_PENDING")
+        self.assertEqual(self.store.checkout_details("S-AC-1001")["state"], "PROVISION_PENDING")
 
     def test_keys_require_a_matching_platform_role_and_current_verification(self):
         salesforce = self.credential(Platform.SALESFORCE)

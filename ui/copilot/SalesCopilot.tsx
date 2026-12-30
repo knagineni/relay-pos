@@ -1,9 +1,9 @@
 // Renders the question form, trace and action for loading a verified proposal into the cart.
 
 import { ArrowRight, Send } from "lucide-react";
-import type { Customer, Item, Run } from "../types";
-import { Trace } from "./Trace";
-import { InventoryTable } from "./InventoryTable";
+import type { WirelessAccount, LineChange, CopilotRun } from "../workspaceTypes";
+import { CopilotTrace } from "./CopilotTrace";
+import { EquipmentInventory } from "./EquipmentInventory";
 
 export function SalesCopilot({
   customer,
@@ -20,7 +20,7 @@ export function SalesCopilot({
   canSell,
   onLoad,
 }: {
-  customer: Customer;
+  customer: WirelessAccount;
   context: string;
   engine: string;
   gemma: boolean;
@@ -30,9 +30,9 @@ export function SalesCopilot({
   ask: (text: string) => void;
   thinking: boolean;
   question: string;
-  runs: Run[];
+  runs: CopilotRun[];
   canSell: boolean;
-  onLoad: (rows: Item[], run: string) => void;
+  onLoad: (rows: LineChange[], run: string) => void;
 }) {
   return (
     <>
@@ -60,7 +60,7 @@ export function SalesCopilot({
           value={query}
           maxLength={500}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Upgrade my phone with 30 GB under $80…"
+          placeholder="Upgrade equipment with 50 GB hotspot under $90…"
         />
         <button className="primary" disabled={thinking || !query.trim()}>
           <Send size={16} />
@@ -69,11 +69,11 @@ export function SalesCopilot({
       </form>
       <div className="chips">
         {[
-          "Upgrade with 30 GB under $80",
-          "Upgrade, trade in and add a new line below $150",
+          "Upgrade equipment with 50 GB hotspot under $90",
+          "Upgrade equipment, trade in and add a line under $150",
           "Explain my bill",
-          "Add a line with my own phone",
-          "Check eligibility",
+          "Add a line with BYOD",
+          "Check upgrade eligibility",
           "Show inventory",
         ].map((s) => (
           <button key={s} disabled={thinking} onClick={() => ask(s)}>
@@ -86,7 +86,7 @@ export function SalesCopilot({
         <section className="answer" key={r.id}>
           <strong>{r.question}</strong>
           <p>{r.reply}</p>
-          <InventoryTable items={r.inventory} />
+          <EquipmentInventory items={r.inventory} />
           {index === 0 && canSell && !!r.proposal?.length && (
             <button
               className="primary"
@@ -95,7 +95,7 @@ export function SalesCopilot({
                 onLoad(r.proposal!, r.id);
               }}
             >
-              Load proposed cart <ArrowRight size={16} />
+              Load proposed order <ArrowRight size={16} />
             </button>
           )}
           {r.evidence?.map((e) => (
@@ -106,7 +106,7 @@ export function SalesCopilot({
               {e.body}
             </details>
           ))}
-          <Trace run={r} />
+          <CopilotTrace run={r} />
         </section>
       ))}
     </>

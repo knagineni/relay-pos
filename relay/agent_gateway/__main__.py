@@ -7,10 +7,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from relay.service_auth import Scope, service_token
+from relay.access.service_credentials import AccountScope, service_token
 
-from .connectors import connector_spec
-from .credentials import Platform, issue_key
+from .connector_specs import connector_spec
+from .connector_keys import Platform, issue_key
 
 
 def issue_for_staff(client, secret, platform, actor, account, code):
@@ -20,7 +20,7 @@ def issue_for_staff(client, secret, platform, actor, account, code):
     if not staff["restricted"] or staff["auth"] != "local" or platform.permission not in staff["permissions"]:
         raise ValueError(f"Sign in to Commerce with a local staff account with the {platform.permission} permission.")
     verified = client.post("/api/verify", json={"account": account, "code": code}).raise_for_status().json()
-    scope = Scope(store=snapshot["storeId"], actor=actor, account=account, verification=verified["verification"])
+    scope = AccountScope(store=snapshot["storeId"], actor=actor, account=account, verification=verified["verification"])
     return issue_key(secret, platform, scope)
 
 

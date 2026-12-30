@@ -20,11 +20,11 @@ class Enterprise(unittest.IsolatedAsyncioTestCase):
         import uvicorn
         from temporalio.testing import WorkflowEnvironment
 
-        from relay.integrations.provider import factory
-        from relay.events.publisher import publish_one
-        from relay.pos.models import Draft
-        from relay.pos.store import Store
-        from relay.workflows.worker import dispatch, serve
+        from relay.providers.order_operations import factory
+        from relay.events.kafka_publisher import publish_one
+        from relay.commerce.cart import CartDraft
+        from relay.commerce.ledger import CommerceLedger
+        from relay.order_execution.worker import dispatch, serve
 
         with tempfile.TemporaryDirectory() as tmp:
             pg = pgserver.get_server(Path(tmp) / "postgres")
@@ -48,9 +48,9 @@ class Enterprise(unittest.IsolatedAsyncioTestCase):
                                     break
                                 await asyncio.sleep(0.05)
                             self.assertTrue(server.started)
-                            store = Store(dsn=pg.get_uri())
-                            other = Store(dsn=pg.get_uri(), store_id="015")
-                            cart = Draft(
+                            store = CommerceLedger(dsn=pg.get_uri())
+                            other = CommerceLedger(dsn=pg.get_uri(), store_id="015")
+                            cart = CartDraft(
                                 account="AC-1001",
                                 scenario="provision",
                                 items=[
@@ -64,7 +64,7 @@ class Enterprise(unittest.IsolatedAsyncioTestCase):
                                     )
                                 ],
                             )
-                            store.quote(cart, "sample")
+                            store.save_quote(cart, "sample")
 
                             class AckProducer:
                                 def produce(self, topic, key, value, on_delivery):
@@ -77,7 +77,7 @@ class Enterprise(unittest.IsolatedAsyncioTestCase):
                             approved = await asyncio.gather(
                                 *(
                                     asyncio.to_thread(
-                                        store.begin, "sample", 1, "approve", executor="temporal"
+                                        store.record_quote_decision, "sample", 1, "approve", executor="temporal"
                                     )
                                     for _ in range(4)
                                 )
@@ -93,13 +93,13 @@ class Enterprise(unittest.IsolatedAsyncioTestCase):
                                 await dispatch(env.client, store, approved[1])
                                 for phase in ("PROVISION_PENDING", "COMPLETE"):
                                     worker = asyncio.create_task(
-                                        serve(env.client, Store(dsn=pg.get_uri()))
+                                        serve(env.client, CommerceLedger(dsn=pg.get_uri()))
                                     )
                                     try:
                                         for _ in range(200):
                                             if worker.done():
                                                 await worker
-                                            sale = await asyncio.to_thread(store.view, "sample")
+                                            sale = await asyncio.to_thread(store.checkout_details, "sample")
                                             if sale["state"] == phase:
                                                 break
                                             await asyncio.sleep(0.1)
@@ -109,10 +109,10 @@ class Enterprise(unittest.IsolatedAsyncioTestCase):
                                         await asyncio.gather(worker, return_exceptions=True)
                                     if phase == "PROVISION_PENDING":
                                         self.assertIsNone(sale["receipt"])
-                                        store.begin_recovery("sample", executor="temporal")
+                                        store.prepare_order_recovery("sample", executor="temporal")
                                 self.assertTrue(sale["receipt"])
-                                self.assertEqual(other.snapshot()["sales"], [])
-                                self.assertEqual(store.snapshot()["devices"]["air"]["stock"], 11)
+                                self.assertEqual(other.workspace_snapshot()["sales"], [])
+                                self.assertEqual(store.workspace_snapshot()["devices"]["air"]["stock"], 11)
                                 with store.tx(False) as db:
                                     for table in (
                                         "payments",
@@ -155,11 +155,13 @@ class Enterprise(unittest.IsolatedAsyncioTestCase):
                                     ],
                                     check=True,
                                 )
-                                restored = Store(dsn=pg.get_uri("drill"))
+                                restored = CommerceLedger(dsn=pg.get_uri("drill"))
                                 self.assertEqual(
-                                    restored.view("sample")["receipt"], sale["receipt"]
+                                    restored.checkout_details("sample")["receipt"], sale["receipt"]
                                 )
-                                self.assertEqual(restored.view("sample")["events"], sale["events"])
+                                self.assertEqual(
+                                    restored.checkout_details("sample")["events"], sale["events"],
+                                )
                         finally:
                             server.should_exit = True
                             thread.join(5)

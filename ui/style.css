@@ -373,27 +373,16 @@ h3 {
 .tile {
   display: block;
   text-align: left;
-  position: relative;
   padding: 16px;
   min-width: 0;
 }
 .tile:hover:not(:disabled) {
   border-color: var(--green);
 }
-.selected {
+.tile[aria-pressed="true"] {
   border-color: var(--green);
   box-shadow: inset 0 0 0 1px var(--green);
   background: #f6fdfa;
-}
-.tick {
-  position: absolute;
-  right: 11px;
-  top: 11px;
-  border-radius: 50%;
-  background: var(--green);
-  color: white;
-  padding: 3px;
-  stroke-width: 3;
 }
 .tile strong {
   display: block;
@@ -407,91 +396,6 @@ h3 {
 .tile small {
   margin-top: 2px;
 }
-.art {
-  height: 99px;
-  display: grid;
-  place-items: center;
-  margin-bottom: 10px;
-  background: radial-gradient(ellipse at 50% 85%, #bfd2d756, transparent 58%);
-  color: var(--muted);
-}
-
-/* Device illustrations drawn with CSS */
-.device {
-  position: relative;
-  width: 42px;
-  height: 82px;
-  transform: rotate(13deg) skewY(-6deg);
-  background: linear-gradient(125deg, #b8e7d9, #65a69a 75%);
-  box-shadow:
-    inset 1px 1px 2px #ffffffaa,
-    inset -1px -1px 2px #0002,
-    -3px 1px 0 #58827b,
-    -6px 10px 9px #22374026;
-  border-radius: 8px;
-}
-.device:before {
-  content: "";
-  position: absolute;
-  left: 16px;
-  top: 36px;
-  width: 9px;
-  height: 9px;
-  border: 1px solid #fff8;
-  border-radius: 7px;
-}
-.arc {
-  background: linear-gradient(135deg, #a1aab7, #485163 72%);
-  box-shadow:
-    inset 1px 1px 2px #ffffff88,
-    -3px 1px 0 #273947,
-    -6px 10px 9px #22374026;
-}
-.nova {
-  background: linear-gradient(125deg, #ffddbb, #db9168);
-  box-shadow:
-    inset 1px 1px 2px #ffffffaa,
-    -3px 1px 0 #b87550,
-    -6px 10px 9px #22374026;
-}
-.mini {
-  background: linear-gradient(125deg, #cec2ff, #9085bd);
-  box-shadow: -3px 1px #615b8c;
-}
-.device div {
-  position: absolute;
-  left: 3px;
-  top: 4px;
-  border-radius: 5px;
-  width: 22px;
-  height: 23px;
-  background: #ffffff30;
-  box-shadow: 0 1px 2px #11232f55;
-}
-.device i {
-  position: absolute;
-  left: 5px;
-  top: 6px;
-  width: 9px;
-  height: 9px;
-  background: radial-gradient(circle at 35% 35%, #6796b1, #0c1823 45%);
-  border-radius: 50%;
-  border: 1px solid #aabac2;
-}
-.device i + i {
-  top: 16px;
-}
-.device i + i + i {
-  left: 15px;
-  top: 11px;
-}
-.air i:last-child,
-.mini i:last-child {
-  background: #fff9dd;
-  width: 5px;
-  height: 5px;
-}
-
 /* Cart inputs, quote totals and approval controls */
 .options {
   padding: 16px;
@@ -861,15 +765,6 @@ summary {
   .devices {
     grid-template-columns: repeat(2, 1fr);
   }
-  .art {
-    float: left;
-    width: 35%;
-    margin-right: 4px;
-    height: 76px;
-  }
-  .device {
-    scale: 0.76;
-  }
   .current {
     margin-right: 0;
   }
@@ -963,10 +858,6 @@ summary {
   }
 }
 @media (max-width: 510px) {
-  .art {
-    float: none;
-    width: 100%;
-  }
   .current {
     display: none;
   }
@@ -976,9 +867,6 @@ summary {
   }
   .tile {
     padding: 10px;
-  }
-  .plans .tick {
-    display: none;
   }
   .plans .tile b {
     font-size: 13px;

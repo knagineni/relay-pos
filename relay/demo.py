@@ -9,7 +9,7 @@ import socket
 import sys
 from pathlib import Path
 
-from relay.service_auth import COMMERCE_TOKEN_ENV, COPILOT_TOKEN_ENV
+from relay.access.service_credentials import COMMERCE_TOKEN_ENV, COPILOT_TOKEN_ENV
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = ROOT / ".relay" / "demo"
@@ -77,12 +77,12 @@ async def launch(pg, port, *, split=False):
 
         try:
             await start_api(
-                "relay.integrations.provider:factory", provider_port,
+                "relay.providers.order_operations:factory", provider_port,
                 {**os.environ, **provider},
             )
-            await start("relay.workflows.worker", [], {**common, **worker})
+            await start("relay.order_execution.worker", [], {**common, **worker})
             if os.getenv("RELAY_KAFKA_BOOTSTRAP"):
-                await start("relay.events.publisher", [], common)
+                await start("relay.events.kafka_publisher", [], common)
             if split:
                 copilot_port = available_port()
                 credentials = {
@@ -96,7 +96,7 @@ async def launch(pg, port, *, split=False):
                 if url := os.getenv("RELAY_OLLAMA_URL"):
                     copilot_env["RELAY_OLLAMA_URL"] = url
                 await start_api(
-                    "relay.copilot.api:factory", copilot_port,
+                    "relay.copilot.service_api:factory", copilot_port,
                     {
                         **copilot_env, **credentials,
                         "RELAY_COMMERCE_URL": f"http://127.0.0.1:{port}",
@@ -146,10 +146,10 @@ def main():
     pg = pgserver.get_server(HOME / "postgres")
     try:
         if args.action == "code":
-            from relay.pos.store import Store
-            from relay.security.issue import issue
+            from relay.commerce.ledger import CommerceLedger
+            from relay.access.verification_codes import issue
 
-            print(issue(Store(dsn=pg.get_uri(), store_id="014"), args.account))
+            print(issue(CommerceLedger(dsn=pg.get_uri(), store_id="014"), args.account))
         else:
             asyncio.run(launch(pg, args.port, split=args.split))
     except KeyboardInterrupt:

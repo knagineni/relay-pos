@@ -7,7 +7,7 @@ This local pilot demonstrates staff access, customer verification, PostgreSQL tr
 1. Install the pilot dependencies and start it using the [README commands](../README.md#run-the-local-enterprise-pilot). Keep that terminal open. The pilot stores its data under `.relay/demo/`.
 2. Open [localhost:8019](http://127.0.0.1:8019). Sign in as `manager` with the password in `.relay/demo/staff.json`.
 3. In a second terminal with the same Python environment, run `python -m relay.demo code AC-1001`. Enter the result under **Verify account**. Codes last five minutes and can be used once.
-4. Choose **Device upgrade**, Aero 12, Plus and a good trade-in. Review the eligible offer and quote, select simulated consent, then approve.
+4. Choose **Equipment upgrade**, Google Pixel 9, Unlimited Extra and a good trade-in. Review the eligible offer and quote, select simulated consent, then approve.
 5. To see recovery, choose **eSIM timeout before capture** before approval. Open **Execution evidence**, then select **Retry eSIM provisioning**. Check the receipt and transaction history after recovery.
 
 The copilot can propose a cart, but a staff member must review and approve it. The default pilot uses BGE policy search and rule-based planning. Set `RELAY_DISABLE_AI=1` to disable the copilot while keeping manual checkout.
@@ -63,7 +63,7 @@ Map two claims into the **ID token**: `relay_role` (`viewer`, `sales`, `support`
 
 To end the provider session on sign-out, set `RELAY_OIDC_PROVIDER_LOGOUT=1` and register `<origin>/auth/signed-out` as a valid post-logout redirect URI. Keycloak may ask the user to confirm sign-out.
 
-For Kafka, create a topic (default `relay.sales.v1`) and run `python -m relay.events.publisher` beside the API and Temporal worker. Give the publisher the same `RELAY_POSTGRES_DSN` and `RELAY_STORE_ID`, plus `RELAY_KAFKA_BOOTSTRAP`. It defaults to `SASL_SSL`; set `RELAY_KAFKA_USERNAME` and `RELAY_KAFKA_PASSWORD`. Optional settings are `RELAY_KAFKA_TOPIC`, `RELAY_KAFKA_SASL_MECHANISM` and `RELAY_KAFKA_CA_FILE`. For Kubernetes, apply `deploy/kafka.yaml` after creating its `relay-outbox` Secret.
+For Kafka, create a topic (default `relay.sales.v1`) and run `python -m relay.events.kafka_publisher` beside the API and Temporal worker. Give the publisher the same `RELAY_POSTGRES_DSN` and `RELAY_STORE_ID`, plus `RELAY_KAFKA_BOOTSTRAP`. It defaults to `SASL_SSL`; set `RELAY_KAFKA_USERNAME` and `RELAY_KAFKA_PASSWORD`. Optional settings are `RELAY_KAFKA_TOPIC`, `RELAY_KAFKA_SASL_MECHANISM` and `RELAY_KAFKA_CA_FILE`. For Kubernetes, apply `deploy/kafka.yaml` after creating its `relay-outbox` Secret.
 
 Checkout writes an outbox row in the same database transaction as its audit event. The publisher sends committed rows, waits for Kafka acknowledgement and records delivery. It retries after failures. Delivery is **at least once**: consumers must deduplicate by the stable event `id` (`store:offset`). Events contain IDs, type and time, not customer details. For local broker testing only, set `RELAY_KAFKA_SECURITY_PROTOCOL=PLAINTEXT` and `RELAY_KAFKA_ALLOW_PLAINTEXT=1`.
 
@@ -98,11 +98,11 @@ Install `requirements/enterprise.txt` for keyword search, or `requirements.txt` 
 
 | Process | Command | Key settings |
 | --- | --- | --- |
-| Provider | `python -m uvicorn relay.integrations.provider:factory --factory --port 8020` | `RELAY_PROVIDER_TOKEN`, `RELAY_PROVIDER_DB` |
-| Worker | `python -m relay.workflows.worker` | PostgreSQL, Temporal, provider URL and token |
+| Provider | `python -m uvicorn relay.providers.order_operations:factory --factory --port 8020` | `RELAY_PROVIDER_TOKEN`, `RELAY_PROVIDER_DB` |
+| Worker | `python -m relay.order_execution.worker` | PostgreSQL, Temporal, provider URL and token |
 | API | `RELAY_MODE=preview python -m uvicorn webapp:factory --factory --port 8019` | PostgreSQL, Temporal, `RELAY_USERS` |
-| Customer code | `python -m relay.security.issue AC-1001` | Same store database and ID |
-| Kafka publisher | `python -m relay.events.publisher` | Same PostgreSQL store, Kafka connection |
+| Customer code | `python -m relay.access.verification_codes AC-1001` | Same store database and ID |
+| Kafka publisher | `python -m relay.events.kafka_publisher` | Same PostgreSQL store, Kafka connection |
 
 Set `RELAY_POSTGRES_DSN` for the store database, `RELAY_TEMPORAL_ADDRESS` for the worker and API, and `RELAY_STORE_ID` consistently across processes. `RELAY_USERS` is a private JSON staff directory; each user needs a role, store and password of at least 16 characters. Set `RETAIL_DATABASE_URL` only for PostgreSQL policy search. `RELAY_MODE=postgres` also needs pgvector and BGE. Use private connections and keep credentials out of Git.
 

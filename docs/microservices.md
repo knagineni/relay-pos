@@ -31,7 +31,7 @@ RELAY_USERS='{"manager":{"role":"manager","store":"014","password":"replace-with
 
 ```sh
 docker compose --env-file .env.services -f deploy/compose.services.yaml up -d --build
-docker compose --env-file .env.services -f deploy/compose.services.yaml exec commerce python -m relay.security.issue AC-1001
+docker compose --env-file .env.services -f deploy/compose.services.yaml exec commerce python -m relay.access.verification_codes AC-1001
 ```
 
 Open `http://127.0.0.1:8026`. Sign in as `manager`, enter the code under **Verify account**, then choose an action in **Sales copilot**. This configuration uses PostgreSQL for checkout, keyword policy search and the rules planner. Set `RELAY_MODE=postgres` for hybrid policy search or `RELAY_OLLAMA_URL` to an Ollama URL reachable by the containers for Gemma. Ollama must have `gemma4:e4b-it-qat` installed.

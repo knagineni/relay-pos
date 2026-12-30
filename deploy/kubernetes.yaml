@@ -48,7 +48,7 @@ spec:
       containers:
         - name: worker
           image: relay:pilot
-          command: [python, -m, relay.workflows.worker]
+          command: [python, -m, relay.order_execution.worker]
           envFrom: [{secretRef: {name: relay-worker}}]
           env:
             - {name: RELAY_PROVIDER_URL, value: "http://relay-provider:8020"}
@@ -83,7 +83,7 @@ spec:
       containers:
         - name: provider
           image: relay:pilot
-          command: [python, -m, uvicorn, "relay.integrations.provider:factory", --factory, --host, 0.0.0.0, --port, "8020"]
+          command: [python, -m, uvicorn, "relay.providers.order_operations:factory", --factory, --host, 0.0.0.0, --port, "8020"]
           envFrom: [{secretRef: {name: relay-provider}}]
           env:
             - {name: RELAY_PROVIDER_DB, value: /data/provider.sqlite3}

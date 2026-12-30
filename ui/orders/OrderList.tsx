@@ -1,11 +1,11 @@
 // Renders clickable order rows shared by the Orders and Support views.
 
 import { ReceiptText, ArrowUpRight } from "lucide-react";
-import type { Sale } from "../types";
+import type { WirelessOrder } from "../workspaceTypes";
 import { usd, stamp } from "../format";
-import { Status } from "./Status";
+import { OrderStatus } from "./OrderStatus";
 
-export function OrderList({ items, onOpen }: { items: Sale[]; onOpen: (id: string) => void }) {
+export function OrderList({ items, onOpen }: { items: WirelessOrder[]; onOpen: (id: string) => void }) {
   return (
     <div className="orders">
       {!items.length ? (
@@ -22,7 +22,7 @@ export function OrderList({ items, onOpen }: { items: Sale[]; onOpen: (id: strin
               <small>{s.id}</small>
             </div>
             <span>{stamp(s.created)}</span>
-            <Status value={s.state} />
+            <OrderStatus value={s.state} />
             <b>{usd(s.quote.monthly)}/mo</b>
             <ArrowUpRight size={16} />
           </button>

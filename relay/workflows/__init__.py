@@ -1,1 +1,1 @@
-"""Approved checkout execution and recovery for the local and Temporal engines."""
+"""Compatibility entry point for the Temporal order worker."""

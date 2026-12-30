@@ -2,9 +2,9 @@
 
 import os
 
-from relay.api.application import create_app
-from relay.knowledge.checks import check
-from relay.knowledge.index import Index
+from relay.api.workspace_app import create_app
+from relay.policies.checks import check
+from relay.policies.index import Index
 
 
 def factory():

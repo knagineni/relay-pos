@@ -7,7 +7,7 @@ from pathlib import Path
 from shutil import copyfile
 from zipfile import ZipFile
 
-from relay.local_data import database_path
+from relay.local_storage import database_path
 from scripts.package import ROOT, build, sources
 
 
@@ -54,7 +54,7 @@ class Distribution(unittest.TestCase):
                     "requirements/core.txt",
                     "ui/tsconfig.json",
                     "tests/playwright.config.ts",
-                    "relay/knowledge/policies.json",
+                    "relay/policies/articles.json",
                     "deploy/Caddyfile",
                     "app.py",
                     "relay/demo.py",

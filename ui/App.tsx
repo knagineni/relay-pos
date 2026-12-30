@@ -1,36 +1,36 @@
 // Owns the workspace state and coordinates customer selection, cart editing, checkout and Copilot.
 
 import { X, Check, TriangleAlert, Radio } from "lucide-react";
-import { Drawer, type Overlay } from "./layout/Drawer";
-import { Navigation, PageHeading, type Tab } from "./layout/Navigation";
-import type { Data, Customer, Item, Sale } from "./types";
+import { WorkspaceDrawer, type WorkspacePanel } from "./layout/WorkspaceDrawer";
+import { WorkspaceNavigation, PageHeading, type WorkspaceTab } from "./layout/WorkspaceNavigation";
+import type { WorkspaceSnapshot, WirelessAccount, LineChange, WirelessOrder } from "./workspaceTypes";
 import { useCallback, useEffect, useState } from "react";
-import { pending } from "./orders/Status";
-import { Verification } from "./customers/Verification";
-import { api, setVerification } from "./api";
-import { Configuration } from "./sales/Configuration";
-import { SaleSummary } from "./sales/SaleSummary";
-import { Profile } from "./customers/Profile";
-import { CustomerSearch } from "./customers/CustomerSearch";
-import { NewAccount } from "./customers/NewAccount";
+import { pendingOrderStates } from "./orders/OrderStatus";
+import { AccountVerification } from "./accounts/AccountVerification";
+import { workspaceRequest, setVerification } from "./workspaceApi";
+import { LineConfiguration } from "./quotes/LineConfiguration";
+import { OrderEstimate } from "./quotes/OrderEstimate";
+import { AccountProfile } from "./accounts/AccountProfile";
+import { AccountSearch } from "./accounts/AccountSearch";
+import { NewAccount } from "./accounts/NewAccount";
 import { OrderDetails } from "./orders/OrderDetails";
-import { Orders } from "./orders/Orders";
-import { Support } from "./orders/Support";
+import { OrderSearch } from "./orders/OrderSearch";
+import { OrderSupport } from "./orders/OrderSupport";
 import { ActivityLog } from "./activity/ActivityLog";
 import { SalesCopilot } from "./copilot/SalesCopilot";
 
-import { useCart } from "./sales/useCart";
-import { useCheckout } from "./orders/useCheckout";
-import { useCopilot } from "./copilot/useCopilot";
+import { useCartDraft } from "./quotes/useCartDraft";
+import { useOrderCheckout } from "./orders/useOrderCheckout";
+import { useSalesCopilot } from "./copilot/useSalesCopilot";
 
 const DEFAULT_ACCOUNT = "AC-1001";
 
 export function App() {
-  const [data, setData] = useState<Data | null>(null);
+  const [data, setData] = useState<WorkspaceSnapshot | null>(null);
   const [customerId, setCustomerId] = useState(DEFAULT_ACCOUNT);
   const [pendingAccount, setPendingAccount] = useState("");
-  const [tab, setTab] = useState<Tab>("sale");
-  const [overlay, setOverlay] = useState<Overlay | "">("");
+  const [tab, setTab] = useState<WorkspaceTab>("sale");
+  const [overlay, setOverlay] = useState<WorkspacePanel | "">("");
   const [filter, setFilter] = useState("");
   const [accountName, setName] = useState("");
   const [region, setRegion] = useState("WEST");
@@ -45,7 +45,7 @@ export function App() {
       account === DEFAULT_ACCOUNT
         ? "store"
         : "store?account=" + encodeURIComponent(account);
-    const snapshot = await api<Data>(path);
+    const snapshot = await workspaceRequest<WorkspaceSnapshot>(path);
     setData(snapshot);
     return snapshot;
   }, []);
@@ -65,15 +65,15 @@ export function App() {
     !!data?.staff.permissions.includes("assist") && data.engine !== "Disabled";
   const canAssist = copilotEnabled && !customer?.masked;
   const runs = data?.traces.filter((run) => run.account === customerId) ?? [];
-  const cart = useCart(customerId, customer, canSell, data?.sales.length);
-  const checkout = useCheckout({
+  const cart = useCartDraft(customerId, customer, canSell, data?.sales.length);
+  const checkout = useOrderCheckout({
     orderOpen: overlay === "order",
     showOrder: () => setOverlay("order"),
     refreshStore: reload,
     reportError: setErrorMessage,
   });
   const { sale, agree } = checkout;
-  const copilot = useCopilot(copilotEnabled, customerId, runs);
+  const copilot = useSalesCopilot(copilotEnabled, customerId, runs);
 
   const close = useCallback(() => {
     setOverlay("");
@@ -128,9 +128,9 @@ export function App() {
   }
 
   const { customers, staff } = data;
-  const issues = data.sales.filter((order) => pending.includes(order.state));
+  const issues = data.sales.filter((order) => pendingOrderStates.includes(order.state));
 
-  function pick(nextCustomer: Customer) {
+  function pick(nextCustomer: WirelessAccount) {
     setCustomerId(nextCustomer.id);
     cart.reset(nextCustomer);
     checkout.clear();
@@ -165,7 +165,7 @@ export function App() {
     setErrorMessage("");
   }
 
-  async function ask(text: string, target?: Sale) {
+  async function ask(text: string, target?: WirelessOrder) {
     if (copilot.thinking || !text.trim()) return;
     setErrorMessage("");
     setOverlay("copilot");
@@ -190,7 +190,7 @@ export function App() {
     return act(async () => {
       // Verification consumes the code even if refreshing the store fails.
       if (pendingAccount !== customerId) {
-        const result = await api<{ verification: string }>("verify", {
+        const result = await workspaceRequest<{ verification: string }>("verify", {
           account: customerId,
           code,
         });
@@ -211,7 +211,7 @@ export function App() {
 
   function onCreate() {
     return act(async () => {
-      const created = await api<Customer>("customers", {
+      const created = await workspaceRequest<WirelessAccount>("customers", {
         name: accountName,
         region,
       });
@@ -221,7 +221,7 @@ export function App() {
     });
   }
 
-  function loadProposal(rows: Item[], run: string) {
+  function loadProposal(rows: LineChange[], run: string) {
     cart.loadProposal(rows, run);
     if (rows[0].line) copilot.selectLine(rows[0].line);
     setTab("sale");
@@ -230,7 +230,7 @@ export function App() {
 
   return (
     <>
-      <Navigation
+      <WorkspaceNavigation
         staff={data.staff}
         tab={tab}
         issueCount={issues.length}
@@ -249,13 +249,13 @@ export function App() {
         />
         {tab === "sale" && (
           <>
-            <Profile
+            <AccountProfile
               customer={customer}
               setOverlay={setOverlay}
               canSell={canSell}
             />
             {customer.masked ? (
-              <Verification
+              <AccountVerification
                 key={customer.id}
                 account={customer.id}
                 busy={busy}
@@ -269,7 +269,7 @@ export function App() {
               </p>
             ) : (
               <div className="workspace">
-                <Configuration
+                <LineConfiguration
                   customer={customer}
                   catalog={data}
                   active={cart.active}
@@ -277,7 +277,7 @@ export function App() {
                   update={cart.update}
                   setLine={selectLine}
                 />
-                <SaleSummary
+                <OrderEstimate
                   extra={cart.extra}
                   quote={cart.quote}
                   reason={cart.estimateError}
@@ -288,14 +288,14 @@ export function App() {
                   onKeepFirst={cart.keepFirst}
                   scenario={cart.scenario}
                   setScenario={cart.setScenario}
-                  scenarios={data.scenarios}
+                  catalog={data}
                 />
               </div>
             )}
           </>
         )}
         {tab === "orders" && (
-          <Orders
+          <OrderSearch
             sales={data.sales}
             filter={filter}
             setFilter={setFilter}
@@ -310,7 +310,7 @@ export function App() {
           />
         )}
         {tab === "support" && (
-          <Support
+          <OrderSupport
             sales={data.sales}
             issues={issues}
             onOpen={onOpen}
@@ -340,13 +340,13 @@ export function App() {
             : data.mode === "lite"
               ? "BGE + SQLite"
               : "Keyword preview"}{" "}
-          <span>Independent retail simulator</span>
+          <span>Demo plans, prices and inventory</span>
         </footer>
       </main>
       {overlay && (
-        <Drawer overlay={overlay} sale={sale} busy={busy} close={close}>
+        <WorkspaceDrawer overlay={overlay} sale={sale} busy={busy} close={close}>
           {overlay === "customers" && (
-            <CustomerSearch
+            <AccountSearch
               canSell={canSell}
               customers={data.customers}
               filter={filter}
@@ -371,7 +371,7 @@ export function App() {
               canAssist={canAssist}
               canRecover={data.staff.permissions.includes("recover")}
               sale={sale}
-              scenarios={data.scenarios}
+              catalog={data}
               busy={busy}
               thinking={copilot.thinking}
               agreed={checkout.agreed}
@@ -401,7 +401,7 @@ export function App() {
               onLoad={loadProposal}
             />
           )}
-        </Drawer>
+        </WorkspaceDrawer>
       )}
       {(notice || errorMessage) && (
         <button

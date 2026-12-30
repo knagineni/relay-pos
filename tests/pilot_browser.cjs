@@ -62,24 +62,24 @@ async function run() {
     }
     await question.fill("what is a good deal");
     await button("Ask").click();
-    await expect(latest).toContainText("save $30.00/mo", { timeout: live ? 125000 : 10000 });
-    await expect(latest).toContainText("Core (10 GB)");
-    await expect(latest).toContainText("Aero 12");
+    await expect(latest).toContainText("save $40/mo", { timeout: live ? 125000 : 10000 });
+    await expect(latest).toContainText("Unlimited Value (10 GB hotspot)");
+    await expect(latest).toContainText("Google Pixel 9");
     if (live) await expect(latest.locator(".trace summary")).toContainText("LangGraph · Gemma 4");
-    await button("Upgrade, trade in and add a new line below $150").click();
-    await expect(latest.locator("strong")).toContainText("Upgrade, trade in", { timeout: live ? 125000 : 10000 });
+    await button("Upgrade equipment, trade in and add a line under $150").click();
+    await expect(latest.locator("strong")).toContainText("Upgrade equipment, trade in", { timeout: live ? 125000 : 10000 });
     if (live) {
       await expect(latest.locator(".trace summary")).toContainText("LangGraph · Gemma 4", {
         timeout: 125000,
       });
       console.log("Live Gemma 4 routing passed");
     }
-    await latest.getByRole("button", { name: "Load proposed cart" }).click();
-    await expect(page.locator(".total")).toContainText("$95");
+    await latest.getByRole("button", { name: "Load proposed order" }).click();
+    await expect(page.locator(".total")).toContainText("$90");
     await page.getByLabel("Scenario", { exact: true }).selectOption("provision");
     await button("Review quote").click();
     await page.getByRole("checkbox", { name: /Customer approves/ }).check();
-    await button("Approve simulated order").click();
+    await button("Submit simulated order").click();
     await button("Retry eSIM provisioning").click();
     await expect(page.locator(".receipt")).toContainText("Simulated receipt", { timeout: 15000 });
     await page.getByText("Execution evidence").click();

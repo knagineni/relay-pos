@@ -1,13 +1,13 @@
 // Displays a saved order, collects consent for its current quote and exposes state-specific recovery actions.
 
 import { Clock3, Sparkles, Printer, ShieldCheck } from "lucide-react";
-import type { Data, Audit, Sale } from "../types";
-import { stamp, state } from "../format";
-import { Execution } from "./Execution";
-import { Breakdown } from "../sales/Breakdown";
-import { Status, pending } from "./Status";
+import type { WorkspaceSnapshot, AuditEvent, WirelessOrder } from "../workspaceTypes";
+import { stamp, state, usd } from "../format";
+import { ExecutionEvidence } from "./ExecutionEvidence";
+import { QuoteBreakdown } from "../quotes/QuoteBreakdown";
+import { OrderStatus, pendingOrderStates } from "./OrderStatus";
 
-function Timeline({ events }: { events: Audit[] }) {
+function Timeline({ events }: { events: AuditEvent[] }) {
   return (
     <div className="timeline">
       {events.map((e, i) => (
@@ -23,7 +23,7 @@ function Timeline({ events }: { events: Audit[] }) {
 }
 export function OrderDetails({
   sale,
-  scenarios,
+  catalog,
   busy,
   thinking,
   agreed,
@@ -35,8 +35,8 @@ export function OrderDetails({
   canRecover,
   onExplain,
 }: {
-  sale: Sale;
-  scenarios: Data["scenarios"];
+  sale: WirelessOrder;
+  catalog: Pick<WorkspaceSnapshot, "scenarios" | "plans" | "actions">;
   busy: boolean;
   thinking: boolean;
   agreed: boolean;
@@ -48,11 +48,12 @@ export function OrderDetails({
   canRecover: boolean;
   onExplain: () => void;
 }) {
+  const original = sale.versions?.find((quote) => quote.revision === 1);
   return (
     <>
       <div className="spread">
         <b>{sale.name}</b>
-        <Status value={sale.state} />
+        <OrderStatus value={sale.state} />
       </div>
       <small>
         {sale.account} · {sale.id} · v{sale.quote.revision}
@@ -65,20 +66,21 @@ export function OrderDetails({
       )}
       {sale.quote.revision > 1 && (
         <p className="alert">
-          A simulated price increase of $5/month changed this quote. Review the updated total.
+          The estimated monthly bill changed{original && ` from ${usd(original.monthly)} to ${usd(sale.quote.monthly)}`}.
+          Review the revised quote with the customer.
         </p>
       )}
-      <Execution sale={sale} />
-      <Breakdown q={sale.quote} />
+      <ExecutionEvidence sale={sale} />
+      <QuoteBreakdown q={sale.quote} catalog={catalog} />
       {canSell && sale.state === "AWAITING_APPROVAL" && (
         <>
           <p className="expires">
             <Clock3 size={15} />
-            Expires {stamp(sale.expires)} · {scenarios[sale.draft.scenario]}
+            Expires {stamp(sale.expires)} · {catalog.scenarios[sale.draft.scenario]}
           </p>
           <label className="check approval">
             <input type="checkbox" checked={agreed} onChange={(e) => agree(e.target.checked)} />
-            Customer approves this simulated quote and terms.
+            Customer approves this wireless order and its terms.
           </label>
           <button
             className="primary wide"
@@ -86,7 +88,7 @@ export function OrderDetails({
             onClick={() => decide("approve")}
           >
             <ShieldCheck size={17} />
-            Approve simulated order
+            Submit simulated order
           </button>
           <div className="spread">
             <button className="text" disabled={busy} onClick={() => decide("decline")}>
@@ -98,7 +100,7 @@ export function OrderDetails({
           </div>
         </>
       )}
-      {canRecover && pending.includes(sale.state) && (
+      {canRecover && pendingOrderStates.includes(sale.state) && (
         <button className="primary wide" disabled={busy} onClick={() => decide("recover")}>
           {sale.state === "PROCESSING"
             ? "Resume stalled workflow"

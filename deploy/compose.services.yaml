@@ -81,7 +81,7 @@ services:
   checkout-worker:
     <<: *commerce-image
     profiles: [workflows]
-    command: ["python", "-m", "relay.workflows.worker"]
+    command: ["python", "-m", "relay.order_execution.worker"]
     environment:
       <<: [*ledger, *provider]
       RELAY_TEMPORAL_ADDRESS: "${RELAY_TEMPORAL_ADDRESS:-}"
@@ -93,7 +93,7 @@ services:
   kafka-publisher:
     <<: *commerce-image
     profiles: [events]
-    command: ["python", "-m", "relay.events.publisher"]
+    command: ["python", "-m", "relay.events.kafka_publisher"]
     environment:
       <<: *ledger
       RELAY_KAFKA_BOOTSTRAP: "${RELAY_KAFKA_BOOTSTRAP:-}"

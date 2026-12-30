@@ -15,6 +15,6 @@ spec:
       containers:
         - name: outbox
           image: relay:pilot
-          command: [python, -m, relay.events.publisher]
+          command: [python, -m, relay.events.kafka_publisher]
           envFrom: [{secretRef: {name: relay-outbox}}]
           securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 10001}

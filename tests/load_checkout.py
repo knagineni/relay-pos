@@ -5,24 +5,28 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from relay.pos.models import Draft
-from relay.pos.store import Store
+from relay.commerce.cart import CartDraft
+from relay.commerce.ledger import CommerceLedger
+from relay.order_execution.steps import run_local
 
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
-        store = Store(Path(tmp) / "benchmark.db")
+        store = CommerceLedger(Path(tmp) / "benchmark.db")
         ids = []
-        for customer in store.snapshot()["customers"][:40]:
+        for customer in store.workspace_snapshot()["customers"][:40]:
             if customer["locked"]:
                 continue
             account = customer["id"]
-            draft = Draft(account=account, items=[{"action": "add", "sku": "own", "plan": "Plus"}])
-            store.quote(draft, account)
+            draft = CartDraft(account=account, items=[{"action": "add", "sku": "own", "plan": "Plus"}])
+            store.save_quote(draft, account)
             ids.append(account)
+        def approve(sid):
+            return run_local(store, store.record_quote_decision(sid, 1, "approve"))
+
         start = time.monotonic()
         with ThreadPoolExecutor(8) as pool:
-            results = list(pool.map(lambda sid: store.decide(sid, 1, "approve"), ids * 3))
+            results = list(pool.map(approve, ids * 3))
         elapsed = time.monotonic() - start
         receipts = {r["receipt"] for r in results}
         assert None not in receipts and len(receipts) == len(ids)

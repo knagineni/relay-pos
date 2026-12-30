@@ -4,16 +4,16 @@ Relay POS is a synthetic wireless retail workspace for store staff. It demonstra
 
 ## Screens and visual style
 
-Use the actual workspace as the UI reference. A dark blue-green header carries the Relay wordmark, the Point of sale, Orders, Support, Knowledge, and Activity tabs, and staff identity. The workspace uses a light gray-blue background, white rounded cards, green primary actions, and purple Copilot actions. The desktop Sales view has a customer summary above a two-column workspace, with device and plan selection on the left and Sale summary on the right. Customer lookup, Copilot, and order details open in right-hand drawers.
+Use the actual workspace as the UI reference. A dark blue-green header carries the Relay wordmark, the Point of sale, Orders, Support, Knowledge, and Activity tabs, and staff identity. The workspace uses a light gray-blue background, white rounded cards, green primary actions, and purple Copilot actions. The desktop Sales view has a customer summary above a two-column workspace, with device and plan selection on the left and Order estimate on the right. Customer lookup, Copilot, and order details open in right-hand drawers.
 
 | Visual | Content |
 | --- | --- |
-| Sales workspace | Show Maya Chen (`AC-1001`), Device upgrade, Aero 12, Plus with 40 GB, and the Sale summary. A synthetic Aero 12 and Plus upgrade starts at $70/month and $20 due today under the default price book when no trade-in or promotion is selected. |
-| Sales Copilot | Show the question “Upgrade with 30 GB under $80,” the proposed cart and verified totals, the **Load proposed cart** action, and the run trace. Show staff review as a separate action after the cart is loaded. |
-| Checkout and support | Show the saved quote revision, simulated consent, and **Approve simulated order**. For the recovery screen, show an eSIM timeout before capture, an order reference, **Retry eSIM provisioning**, and the transaction timeline. |
+| Sales workspace | Show Maya Chen (`AC-1001`), Equipment upgrade, Google Pixel 9, Unlimited Extra with 50 GB hotspot, and the Order estimate. A synthetic Google Pixel 9 and Unlimited Extra upgrade starts at $80/month and $30 due today under the default price book when no trade-in or promotion is selected. |
+| Sales Copilot | Show the question “Upgrade equipment with 50 GB hotspot under $90,” the proposed cart and verified totals, the **Load proposed order** action, and the run trace. Show staff review as a separate action after the cart is loaded. |
+| Checkout and support | Show the saved quote revision, simulated consent, and **Submit simulated order**. For the recovery screen, show an eSIM timeout before capture, an order reference, **Retry eSIM provisioning**, and the transaction timeline. |
 | Activity | Show the **Agent runs** and **Transaction log** tabs. Agent traces can show the planner, workflow engine and tool timings. |
 
-UI references are `ui/App.tsx`, `ui/style.css`, `ui/sales/`, `ui/copilot/`, `ui/orders/`, `ui/activity/`, and `ui/layout/`. The standalone policy search page is `ui/policies.html`. Mockups based on the source should be labeled as mockups.
+UI references are `ui/App.tsx`, `ui/style.css`, `ui/quotes/`, `ui/copilot/`, `ui/orders/`, `ui/activity/`, and `ui/layout/`. The standalone policy search page is `ui/policies.html`. Mockups based on the source should be labeled as mockups.
 
 ## Architecture and workflows
 
@@ -26,9 +26,9 @@ UI references are `ui/App.tsx`, `ui/style.css`, `ui/sales/`, `ui/copilot/`, `ui/
 | Subject | Source paths |
 | --- | --- |
 | Project map and deployment modes | `README.md`, `docs/microservices.md`, `deploy/compose.services.yaml` |
-| Checkout ordering and recovery | `docs/enterprise.md`, `relay/pos/store.py`, `relay/workflows/steps.py` |
-| Built-in Copilot | `relay/langgraph/workflow.py`, `relay/langgraph/nodes.py`, `relay/mcp/` |
-| Microsoft and Salesforce integrations | `docs/agent-gateway.md`, `relay/agent_gateway/api.py`, `deploy/compose.agent-gateway.yaml`, `deploy/salesforce/` |
+| Checkout ordering and recovery | `docs/enterprise.md`, `relay/commerce/ledger.py`, `relay/order_execution/steps.py` |
+| Built-in Copilot | `relay/copilot/workflow.py`, `relay/copilot/workflow_nodes.py`, `relay/mcp/` |
+| Microsoft and Salesforce integrations | `docs/agent-gateway.md`, `relay/agent_gateway/tool_routes.py`, `deploy/compose.agent-gateway.yaml`, `deploy/salesforce/` |
 
 ## Starter prompt for ChatGPT
 

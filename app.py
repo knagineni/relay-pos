@@ -3,9 +3,9 @@
 import argparse
 import json
 
-from relay.gemma import explain
-from relay.knowledge.checks import check
-from relay.knowledge.index import REGIONS, Index
+from relay.copilot.ollama import explain
+from relay.policies.checks import check
+from relay.policies.index import REGIONS, Index
 
 
 def main():
@@ -34,7 +34,7 @@ def main():
     if args.serve or not (args.check or args.search):
         import uvicorn
 
-        from relay.api.application import create_app
+        from relay.api.workspace_app import create_app
 
         uvicorn.run(create_app(index), host="127.0.0.1", port=args.port, workers=1)
 

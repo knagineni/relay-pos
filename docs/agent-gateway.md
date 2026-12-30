@@ -30,7 +30,7 @@ Generate a new customer code using the existing operator console.
 
 ```sh
 docker compose --env-file .env.services -f deploy/compose.services.yaml \
-  exec commerce python -m relay.security.issue AC-1001
+  exec commerce python -m relay.access.verification_codes AC-1001
 python -m relay.agent_gateway issue microsoft --actor manager --account AC-1001
 ```
 
@@ -45,7 +45,7 @@ Each key is valid for up to ten minutes and is bound to one platform, store, sta
 
    > Gather the requested action, account-wide monthly budget and minimum data allowance. Use GetRelaySalesContext for the verified account. For upgrades and plan changes, ask the staff member to select the existing line if the target is ambiguous. Use the catalog's device SKUs and plan IDs, and choose available devices. For each candidate you present, call PreviewRelayCart with the proposed items, maximum monthly budget in cents and minimum data allowance in GB. Use the returned account monthly total, due-today amount, and after-financing total. Recommend a cart only if it passes both returned checks. Present any other result as outside the requested constraints. Show the draft line selections so the staff member can continue in Relay.
 
-3. Test with `AC-1001` and “Upgrade my line with at least 30 GB, under $80 per month.” The Aero 12 with Plus is a candidate at $70/month and $20 due today under the default price book. The staff member can enter the proposed selections in the regular Relay cart, review a saved quote and obtain consent there.
+3. Test with `AC-1001` and “Upgrade my line with 50 GB of hotspot under $90 per month.” The Google Pixel 9 with Unlimited Extra is a candidate at $80/month and $30 due today under the default price book. The staff member can enter the proposed selections in the regular Relay cart, review a saved quote and obtain consent there.
 
 ## Salesforce Agentforce support workflow
 

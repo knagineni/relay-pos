@@ -16,18 +16,29 @@ class CopilotClient:
         return response.json()
 
     def recent_runs(self, scope):
-        return self._post(RECENT_RUNS_PATH, scope.model_dump(exclude={"verification"}))
+        runs = self._post(RECENT_RUNS_PATH, scope.model_dump(exclude={"verification"}))
+        if not isinstance(runs, list) or any(
+            not isinstance(run, dict) or not isinstance(run.get("time"), (int, float)) for run in runs
+        ):
+            raise httpx.RemoteProtocolError("Invalid Copilot run history")
+        return [run for run in runs if run.get("account") == scope.account and run.get("actor") == scope.actor]
 
     def lookup_run(self, scope, run):
         body = RunLookup(scope=scope, run=run).model_dump(exclude={"scope": {"verification"}})
-        return self._post(RUN_LOOKUP_PATH, body)
+        result = self._post(RUN_LOOKUP_PATH, body)
+        if result is not None and not isinstance(result, dict):
+            raise httpx.RemoteProtocolError("Invalid Copilot run")
+        return result
 
     def _post(self, path, body):
         response = httpx.post(
             self.url + path, json=body, headers=self.headers, timeout=2.5, trust_env=False,
         )
         response.raise_for_status()
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise httpx.RemoteProtocolError("Invalid Copilot response") from exc
 
     async def assist(self, scope, question):
         body = RunRequest(scope=scope, question=question).model_dump()

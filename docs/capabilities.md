@@ -5,12 +5,12 @@ Relay verifies these behaviors against **synthetic data and rules only**. It doe
 | Area | Implemented in the pilot | Still needed for production |
 | --- | --- | --- |
 | Customers and access | Demo accounts, OIDC staff sign-in, roles, expiring verification codes and masked details | Carrier CRM, customer identity and lifecycle rules |
-| Sales and pricing | Upgrades, new lines, plan changes, quotes, promotions, trade-in estimates and 24-month financing | Certified pricing, taxes, underwriting and offer stacking |
+| Sales and pricing | Upgrades, new lines, plan changes, quotes, promotions, trade-in estimates and 36-month financing | Certified pricing, taxes, underwriting and offer stacking |
 | Catalog and stock | Devices, plans, eligibility checks, reservation and release | Authoritative catalog, fulfillment and transfers |
 | Orders and payments | Reviewed approvals, saved orders, synthetic authorize/capture/void and retry-safe ledger | Real payment terminal, settlement, refunds and cancellations |
 | Provisioning and support | Synthetic eSIM, receipts, investigation, reconciliation and controlled recovery | Live network status, number transfer, returns and ticketing |
 | Copilot and policy | Read-only tool calls, traces, policy search and optional local Gemma summaries | Validated knowledge sources, monitoring and model governance |
-| Operations | Store separation, audit events, Kafka outbox delivery and optional telemetry | Independent audit storage, backups and security review |
+| Operations | Store separation, audit events, Kafka outbox delivery, service health probes and optional telemetry | Independent audit storage, tested backup and restore, alerting and security review |
 
 The copilot cannot approve, retry or charge an order. A changed quote requires fresh consent; uncertain outcomes block another submission until reconciliation.
 

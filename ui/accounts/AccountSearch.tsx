@@ -24,7 +24,7 @@ export function AccountSearch({
         <label className="find">
           <Search size={16} />
           <input
-            autoFocus
+            data-initial-focus
             placeholder="Name or account ID"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}

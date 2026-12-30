@@ -157,6 +157,18 @@ class TestExecution(unittest.TestCase):
             self.assertEqual(api.post(path + "/recover", json={}).status_code, 403)
             api.auth = ("support", password)
             verify()
+            prepare = self.store.prepare_order_recovery
+
+            def expire_before_recovery(*args, **kwargs):
+                with self.store.tx() as db:
+                    db.execute("UPDATE customer_verifications SET expires=0 WHERE actor='support'")
+                return prepare(*args, **kwargs)
+
+            with patch.object(self.store, "prepare_order_recovery", side_effect=expire_before_recovery):
+                self.assertEqual(api.post(path + "/recover", json={}).status_code, 409)
+            self.assertEqual(self.store.checkout_details(body["key"])["state"], "PROVISION_PENDING")
+            self.assertEqual(self.count("payments"), 0)
+            verify()
             self.assertEqual(api.post(path + "/recover", json={}).json()["state"], "COMPLETE")
             self.assertEqual(api.get(path).status_code, 200)
             self.assertEqual(api.get("/api/events").status_code, 403)

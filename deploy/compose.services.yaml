@@ -2,6 +2,13 @@
 
 name: relay-services
 
+x-http-readiness: &http-readiness
+  test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8018/health/ready', timeout=6).close()"]
+  interval: 15s
+  timeout: 7s
+  retries: 3
+  start_period: 120s
+
 x-commerce-image: &commerce-image
   image: relay-commerce:local
   build:
@@ -27,7 +34,9 @@ services:
     ports: ["127.0.0.1:${RELAY_GATEWAY_PORT:-8026}:8080"]
     volumes: ["./Caddyfile.services:/etc/caddy/Caddyfile:ro"]
     networks: [front]
-    depends_on: [commerce]
+    depends_on:
+      commerce:
+        condition: service_healthy
     restart: unless-stopped
   commerce:
     <<: *commerce-image
@@ -48,6 +57,7 @@ services:
       RELAY_OLLAMA_URL: "${RELAY_OLLAMA_URL:-http://127.0.0.1:11434}"
       RELAY_TEMPORAL_ADDRESS: "${RELAY_TEMPORAL_ADDRESS:-}"
     volumes: ["embeddings:/home/relay/.cache"]
+    healthcheck: *http-readiness
     depends_on:
       database:
         condition: service_healthy
@@ -62,6 +72,7 @@ services:
       RELAY_COMMERCE_URL: "http://commerce:8018"
       RELAY_OLLAMA_URL: "${RELAY_OLLAMA_URL:-http://127.0.0.1:11434}"
     volumes: ["runs:/data"]
+    healthcheck: *http-readiness
     networks: [agent]
     restart: unless-stopped
   database:
@@ -89,6 +100,7 @@ services:
       database:
         condition: service_healthy
     networks: [data]
+    stop_grace_period: 45s
     restart: unless-stopped
   kafka-publisher:
     <<: *commerce-image
@@ -107,6 +119,7 @@ services:
       database:
         condition: service_healthy
     networks: [data]
+    stop_grace_period: 25s
     restart: unless-stopped
 
 networks:

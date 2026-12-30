@@ -13,6 +13,7 @@ spec:
       labels: {app: relay-api}
     spec:
       automountServiceAccountToken: false
+      securityContext: {seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: api
           image: relay:pilot
@@ -21,10 +22,22 @@ spec:
           env:
             - {name: RELAY_WEB, value: "1"}
             - {name: RELAY_MODE, value: preview}
+            - {name: RELAY_INTERNAL_HOST, value: relay-api}
             - {name: OTEL_SERVICE_NAME, value: relay-api}
+            - name: RELAY_POSTGRES_DSN
+              valueFrom: {secretKeyRef: {name: relay-api, key: RELAY_POSTGRES_DSN}}
+            - name: RELAY_TEMPORAL_ADDRESS
+              valueFrom: {secretKeyRef: {name: relay-api, key: RELAY_TEMPORAL_ADDRESS}}
+          startupProbe:
+            httpGet: &apiLive {path: /health/live, port: 8018, httpHeaders: [{name: Host, value: localhost}]}
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: *apiLive
           readinessProbe:
-            tcpSocket: {port: 8018}
-          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 10001}
+            httpGet: {path: /health/ready, port: 8018, httpHeaders: [{name: Host, value: localhost}]}
+            timeoutSeconds: 6
+          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 10001, capabilities: {drop: [ALL]}}
 ---
 apiVersion: v1
 kind: Service
@@ -45,6 +58,8 @@ spec:
       labels: {app: relay-worker}
     spec:
       automountServiceAccountToken: false
+      securityContext: {seccompProfile: {type: RuntimeDefault}}
+      terminationGracePeriodSeconds: 45
       containers:
         - name: worker
           image: relay:pilot
@@ -53,7 +68,7 @@ spec:
           env:
             - {name: RELAY_PROVIDER_URL, value: "http://relay-provider:8020"}
             - {name: OTEL_SERVICE_NAME, value: relay-worker}
-          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 10001}
+          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 10001, capabilities: {drop: [ALL]}}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -76,7 +91,7 @@ spec:
       labels: {app: relay-provider}
     spec:
       automountServiceAccountToken: false
-      securityContext: {fsGroup: 10001}
+      securityContext: {fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
       volumes:
         - name: data
           persistentVolumeClaim: {claimName: relay-provider}
@@ -89,9 +104,16 @@ spec:
             - {name: RELAY_PROVIDER_DB, value: /data/provider.sqlite3}
             - {name: OTEL_SERVICE_NAME, value: relay-provider}
           volumeMounts: [{name: data, mountPath: /data}]
+          startupProbe:
+            httpGet: &providerLive {path: /health/live, port: 8020}
+            periodSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet: *providerLive
           readinessProbe:
-            httpGet: {path: /health, port: 8020}
-          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 10001}
+            httpGet: {path: /health/ready, port: 8020}
+            timeoutSeconds: 3
+          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 10001, capabilities: {drop: [ALL]}}
 ---
 apiVersion: v1
 kind: Service

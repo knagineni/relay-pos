@@ -110,6 +110,8 @@ Set `RELAY_POSTGRES_DSN` for the store database, `RELAY_TEMPORAL_ADDRESS` for th
 
 The private Compose demo uses `deploy/Dockerfile.enterprise`, PostgreSQL and Caddy. For the Kubernetes pilot, run `kubectl kustomize deploy`, build that same Dockerfile and supply the image as `relay:pilot`. Provision PostgreSQL and Temporal separately; connect an HTTPS IdP and Kafka when using those integrations.
 
+The Kubernetes `relay-api` Secret requires `RELAY_POSTGRES_DSN` and `RELAY_TEMPORAL_ADDRESS`. Use the same connection settings and store ID in `relay-worker`. Applications expose `GET /health/live` for process health and `GET /health/ready` for readiness. The worker and publisher recover from their committed ledger state after restart.
+
 Stop the local pilot and use the same Python environment for verification.
 
 ```text
@@ -118,6 +120,7 @@ python -m tests.load_checkout
 npm run typecheck
 npm run build
 npm run e2e
+RELAY_TEST_SPLIT=1 python -m tests.pilot_browser
 ```
 
 Set `RELAY_INTEGRATION=1` in your environment before running the Python suite to include the PostgreSQL and Temporal integration cases. These cases exercise retries, worker restart and store isolation. Before real integration, define identity, provider contracts, backups, reconciliation and monitoring.

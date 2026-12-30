@@ -35,5 +35,7 @@ class OrderExecutionService:
             self.store.record_quote_decision(sid, version, decision, actor, verification, self.mode)
         )
 
-    def recover(self, sid, actor="preview"):
-        return self.execute(self.store.prepare_order_recovery(sid, actor, self.mode))
+    def recover(self, sid, actor="preview", *, verification=None):
+        return self.execute(
+            self.store.prepare_order_recovery(sid, actor, self.mode, verification=verification)
+        )

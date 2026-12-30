@@ -1,7 +1,7 @@
 // Provides the shared side panel for customer search, onboarding, Copilot and order details.
 
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { WirelessOrder } from "../workspaceTypes";
 
 export type WorkspacePanel = "customers" | "new" | "copilot" | "order";
@@ -19,21 +19,35 @@ export function WorkspaceDrawer({
   close: () => void;
   children: ReactNode;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+
+  useLayoutEffect(() => {
+    const panel = dialog.current!;
+    panel.showModal();
+    return () => panel.close();
+  }, []);
+
+  useLayoutEffect(() => {
+    dialog.current?.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
+  }, [overlay]);
+
   return (
-    <div
+    <dialog
+      ref={dialog}
       className="shade"
-      onClick={() => {
+      aria-labelledby={title}
+      onCancel={(event) => {
+        event.preventDefault();
         if (!busy) close();
       }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) close();
+      }}
     >
-      <div
-        className="drawer"
-        role="dialog"
-        aria-modal="true"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="drawer">
         <div className="spread drawerhead">
-          <h2>
+          <h2 id={title}>
             {overlay === "customers"
               ? "Find wireless account"
               : overlay === "new"
@@ -53,6 +67,6 @@ export function WorkspaceDrawer({
 
         {children}
       </div>
-    </div>
+    </dialog>
   );
 }

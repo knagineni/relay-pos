@@ -51,6 +51,7 @@ def attach(api, index, store, access, copilot):
         proposal = copilot.remote_proposal(scope, body.key, body.run)
         return store.save_quote(
             body.draft, body.key, actor=scope.actor, run=body.run, proposal_record=proposal,
+            verification=verification,
         )
 
     @api.get("/api/sales/{sid}")
@@ -70,9 +71,9 @@ def attach(api, index, store, access, copilot):
 
     @api.post("/api/sales/{sid}/recover")
     def recover(request: Request, sid: str):
-        access.check(request, store.checkout_details(sid)["account"], "recover")
+        ref = access.check(request, store.checkout_details(sid)["account"], "recover")
         with span("sale.recover", sale=sid):
-            return service.recover(sid, request.state.actor.name)
+            return service.recover(sid, request.state.actor.name, verification=ref)
 
     @api.get("/api/events")
     def events(request: Request, after: int = 0):

@@ -170,7 +170,7 @@ class CheckoutStep:
             case "PROVISION", "REJECTED":
                 return self.void_authorization("PROVISION_FAILED", "eSIM rejected. Escalate to support.")
             case "CAPTURE", "OK":
-                self.record_payment(result)
+                self.record_payment()
             case _, "OK":
                 pass
             case _:
@@ -190,8 +190,8 @@ class CheckoutStep:
         }
         return self.advance("RELEASE", "Confirmed no payment was captured.")
 
-    def record_payment(self, result):
-        receipt = "RC-" + result["ref"][:12].upper()
+    def record_payment(self):
+        receipt = new_reference("RC")
         amount = self.quote["due"]
         self.connection.execute("INSERT INTO payments VALUES (?,?,?)", (self.sale_id, amount, receipt))
         self.store.append_audit_event(self.connection, self.sale_id, "PAYMENT", f"Recorded demo payment of {money(amount)}")

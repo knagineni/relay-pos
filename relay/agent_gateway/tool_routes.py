@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from itsdangerous import BadData
 
+from relay.api import health
 from relay.copilot.commerce_tools import CommerceTools
 from relay.access.service_credentials import COPILOT_TOKEN_ENV, service_token
 
@@ -149,10 +150,11 @@ def create_app(commerce_url, commerce_token, scope_secret, *, transport=None):
             return JSONResponse({"detail": "Verify the account again and renew the connector key."}, 403)
         return JSONResponse({"detail": "Relay Commerce is temporarily unavailable."}, 503)
 
-    @app.get("/health", include_in_schema=False)
-    def health():
-        return {"status": "ok"}
+    async def check_ready():
+        response = await app.state.commerce.get(health.READY, timeout=2)
+        response.raise_for_status()
 
+    health.attach(app, check_ready, legacy=True)
     app.include_router(microsoft)
     app.include_router(salesforce)
     return app

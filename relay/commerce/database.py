@@ -14,6 +14,7 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS stock(sku TEXT PRIMARY KEY, qty INTEGER CHECK(qty>=0))",
     "CREATE TABLE IF NOT EXISTS sales(id TEXT PRIMARY KEY, customer TEXT, state TEXT, detail TEXT, ts DOUBLE PRECISION)",
     "CREATE INDEX IF NOT EXISTS sales_by_customer ON sales(customer,state)",
+    "CREATE INDEX IF NOT EXISTS sales_by_state ON sales(state,ts)",
     "CREATE TABLE IF NOT EXISTS payments(sale TEXT PRIMARY KEY, amount INTEGER, receipt TEXT UNIQUE)",
     "CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, sale TEXT, kind TEXT, detail TEXT, ts DOUBLE PRECISION)",
     "CREATE INDEX IF NOT EXISTS audit_by_sale ON audit(sale,id)",
@@ -56,6 +57,10 @@ class Database:
                 con.execute(sql)
             if not con.execute("SELECT count(*) FROM customers").fetchone()[0]:
                 self.seed(con)
+
+    def check_ready(self):
+        with self.tx(False) as con:
+            con.execute("SELECT id, detail FROM sales LIMIT 0")
 
     @contextmanager
     def tx(self, write=True, *, initialize=False):

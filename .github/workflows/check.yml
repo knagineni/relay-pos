@@ -1,4 +1,4 @@
-# Verify the portable preview and the pilot with pgvector, browser tests and an image build.
+# Verify the preview and split pilot with pgvector, browser tests and image builds.
 
 name: Check Relay
 on: [push, pull_request, workflow_dispatch]
@@ -7,7 +7,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -30,9 +30,11 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install -r requirements.txt -r requirements/demo.txt
-      - run: npm install --no-audit --no-fund && npm run typecheck && npm run build
+      - run: npm ci --no-audit --no-fund && npm run typecheck && npm run build
       - run: RELAY_INTEGRATION=1 python -m unittest discover -s tests -v
       - run: npx playwright install --with-deps chromium && npm run e2e
-      - run: python -m tests.pilot_browser
+      - run: RELAY_TEST_SPLIT=1 python -m tests.pilot_browser
       - run: python -m tests.load_checkout
       - run: docker build -t relay:test .
+      - run: docker build -f deploy/Dockerfile.enterprise -t relay-commerce:test .
+      - run: docker build -f deploy/Dockerfile.copilot -t relay-copilot:test .

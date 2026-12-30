@@ -26,6 +26,10 @@ class CopilotRunHistory:
     def connect(self):
         return sqlite3.connect(self.path, timeout=2)
 
+    def check_ready(self):
+        with closing(self.connect()) as db:
+            db.execute("SELECT store, id, detail FROM runs LIMIT 0")
+
     def scoped(self, scope):
         return ScopedRunHistory(self, scope)
 

@@ -26,7 +26,7 @@ export function NewAccount({
       <label>
         Account holder name
         <input
-          autoFocus
+          data-initial-focus
           required
           minLength={2}
           maxLength={50}

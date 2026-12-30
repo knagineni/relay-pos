@@ -1,8 +1,12 @@
 # Exclude local credentials, databases, dependencies, and generated output from image build contexts.
 
 .git
+.aws
+.agents
+.codex
 .env*
 *.sqlite*
+*.db
 .venv
 __pycache__
 node_modules

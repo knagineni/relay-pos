@@ -4,7 +4,9 @@ import asyncio
 import json
 import logging
 import os
+import signal
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 
 from temporalio import activity
 from temporalio.client import Client
@@ -36,7 +38,7 @@ def pending(store):
     with store.tx(False) as con:
         return [
             json.loads(row[0])
-            for row in con.execute("SELECT detail FROM sales WHERE state='PROCESSING'")
+            for row in con.execute("SELECT detail FROM sales WHERE state='PROCESSING' ORDER BY ts")
         ]
 
 
@@ -51,6 +53,7 @@ async def dispatch(client, store, sale):
             id=sale["workflow"],
             task_queue=queue(store),
             id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,
+            rpc_timeout=timedelta(seconds=5),
         )
     except WorkflowAlreadyStartedError:
         # Worker death leaves a running workflow. A terminal failure requires explicit recovery.
@@ -58,6 +61,7 @@ async def dispatch(client, store, sale):
 
 
 async def serve(client, store):
+    dispatched = set()
     with ThreadPoolExecutor(max_workers=8) as pool:
         async with Worker(
             client,
@@ -65,11 +69,17 @@ async def serve(client, store):
             activities=[Activities(store).advance],
             workflows=[Checkout],
             activity_executor=pool,
+            graceful_shutdown_timeout=timedelta(seconds=25),
         ):
             while True:
                 try:
-                    for sale in await asyncio.to_thread(pending, store):
-                        await dispatch(client, store, sale)
+                    sales = await asyncio.to_thread(pending, store)
+                    active = {sale["workflow"]: sale for sale in sales if sale.get("executor") == "temporal"}
+                    dispatched.intersection_update(active)
+                    for workflow, sale in active.items():
+                        if workflow not in dispatched:
+                            await dispatch(client, store, sale)
+                            dispatched.add(workflow)
                 except Exception:
                     logging.exception("Dispatch paused. Retrying committed sales.")
                 await asyncio.sleep(1)
@@ -79,7 +89,12 @@ async def main():
     store = CommerceLedger()
     if not store.dsn:
         raise RuntimeError("Set RELAY_POSTGRES_DSN for the worker")
-    await serve(await Client.connect(os.environ["RELAY_TEMPORAL_ADDRESS"]), store)
+    loop = asyncio.get_running_loop()
+    loop.add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+    try:
+        await serve(await Client.connect(os.environ["RELAY_TEMPORAL_ADDRESS"]), store)
+    except asyncio.CancelledError:
+        pass
 
 
 if __name__ == "__main__":

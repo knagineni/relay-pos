@@ -14,7 +14,7 @@ from relay.commerce.ledger import CommerceLedger
 from relay.access.account_access import AccountAccess
 from relay.access.service_credentials import copilot_tokens
 
-from . import account_tool_routes, commerce_routes, policy_routes, workspace_assets
+from . import account_tool_routes, commerce_routes, health, policy_routes, workspace_assets
 from .copilot_routes import Copilot
 
 
@@ -30,6 +30,7 @@ def create_app(index, store=None):
     api.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     store = store or CommerceLedger()
     access = AccountAccess(store)
+    health.attach(api, store.check_ready, index.check_ready)
     remote = None
     if url := os.getenv("RELAY_COPILOT_URL"):
         from relay.copilot.service_client import CopilotClient
@@ -40,6 +41,8 @@ def create_app(index, store=None):
 
     @api.middleware("http")
     async def guard(request: Request, call_next):
+        if request.method == "GET" and request.url.path in (health.LIVE, health.READY):
+            return await call_next(request)
         if remote and request.url.path.startswith(TOOLS_PREFIX):
             # Private tool routes validate their service credential and account scope.
             return await call_next(request)

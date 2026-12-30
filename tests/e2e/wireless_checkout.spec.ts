@@ -1,6 +1,22 @@
 // Exercises the preview UI from Copilot proposal through checkout, recovery and policy lookup.
 
 import {test,expect} from '@playwright/test'
+test('Account drawer keeps keyboard focus and restores the launcher', async ({page}) => {
+  await page.goto('/')
+  const launcher = page.getByRole('button', {name: 'Find wireless account', exact: true})
+  await launcher.focus()
+  await page.keyboard.press('Enter')
+  const drawer = page.getByRole('dialog', {name: 'Find wireless account'})
+  await expect(drawer.getByPlaceholder('Name or account ID')).toBeFocused()
+  await launcher.evaluate((element) => element.focus())
+  await expect(drawer.getByPlaceholder('Name or account ID')).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(drawer.getByRole('button', {name: 'Close'})).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(drawer).toHaveCount(0)
+  await expect(launcher).toBeFocused()
+})
+
 test('Copilot, repricing, consent and receipt', async ({page})=>{
  await page.goto('/')
  const button=(name:string)=>page.getByRole('button',{name,exact:true})

@@ -9,5 +9,12 @@ services:
       RELAY_AGENT_SCOPE_SECRET: "${RELAY_AGENT_SCOPE_SECRET:?Set a distinct connector signing secret}"
     ports: ["127.0.0.1:${RELAY_AGENT_GATEWAY_PORT:-8027}:8018"]
     networks: [agent]
-    depends_on: [commerce]
+    depends_on:
+      commerce:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8018/health/ready', timeout=3).close()"]
+      interval: 15s
+      timeout: 4s
+      retries: 3
     restart: unless-stopped

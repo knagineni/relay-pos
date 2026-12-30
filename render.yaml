@@ -6,6 +6,7 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: Dockerfile
+    healthCheckPath: /health/ready
     envVars:
       - key: RELAY_WEB
         value: "1"

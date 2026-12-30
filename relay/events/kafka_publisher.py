@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import signal
 import time
 
 from relay.commerce.ledger import CommerceLedger
@@ -23,6 +24,7 @@ def producer_config():
         "enable.idempotence": True,
         "acks": "all",
         "client.id": "relay-outbox",
+        "message.timeout.ms": 15000,
     }
     if protocol == "SASL_SSL":
         username = os.getenv("RELAY_KAFKA_USERNAME", "")
@@ -89,7 +91,14 @@ def main():
     topic = os.getenv("RELAY_KAFKA_TOPIC", "relay.sales.v1")
     producer = Producer(producer_config())
     logging.basicConfig(level=logging.INFO)
-    while True:
+    stopping = False
+
+    def stop(signum, frame):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, stop)
+    while not stopping:
         try:
             if not publish_one(store, producer, topic):
                 time.sleep(1)

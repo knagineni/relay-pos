@@ -5,6 +5,7 @@ from functools import partial
 
 from fastapi import FastAPI, HTTPException, Request
 
+from relay.api import health
 from relay.api.client_disconnect import until_disconnect
 from relay.copilot.ollama import MODEL, installed
 from relay.copilot.workflow import assist
@@ -17,10 +18,7 @@ from .run_history import CopilotRunHistory
 
 def create_app(history, commerce_url, inbound_token, commerce_token, *, transport=None):
     api = FastAPI(title="Relay Copilot", docs_url=None, redoc_url=None, openapi_url=None)
-
-    @api.get("/health")
-    def health():
-        return {"status": "ok"}
+    health.attach(api, history.check_ready, legacy=True)
 
     @api.get(GEMMA_PATH)
     def gemma(request: Request):

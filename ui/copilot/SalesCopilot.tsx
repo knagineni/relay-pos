@@ -55,7 +55,7 @@ export function SalesCopilot({
       >
         <textarea
           aria-label="Copilot question"
-          autoFocus
+          data-initial-focus
           rows={3}
           value={query}
           maxLength={500}

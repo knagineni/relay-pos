@@ -12,8 +12,16 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from relay.api import health
 from relay.local_storage import database_path
 from relay.telemetry import carrier, span
+
+OUTCOMES = {
+    "AUTHORIZE": {"OK", "DECLINED", "UNKNOWN"},
+    "ORDER": {"OK", "REJECTED"},
+    "PROVISION": {"OK", "TIMEOUT", "REJECTED"},
+    "RECONCILE": {"CAPTURED", "NO_CHARGE"},
+}
 
 
 class Operation(BaseModel):
@@ -24,6 +32,18 @@ class Operation(BaseModel):
     ]
     amount: int = Field(ge=0)
     scenario: str
+
+
+def parse_response(response, action):
+    response.raise_for_status()
+    result = response.json()
+    if not isinstance(result, dict):
+        raise ValueError("Invalid provider response")
+    ref, status = result.get("ref"), result.get("status")
+    if (not isinstance(ref, str) or not ref.strip() or len(ref) > 160
+            or not isinstance(status, str) or status not in OUTCOMES.get(action, {"OK"})):
+        raise ValueError("Invalid provider response")
+    return {"ref": ref, "status": status}
 
 
 def execute(con, op):
@@ -54,7 +74,12 @@ def execute(con, op):
     if action == "AUTHORIZE":
         outcome = {"decline": "DECLINED", "unknown": "UNKNOWN"}.get(op.scenario, "OK")
     elif action == "RECONCILE":
-        outcome = "CAPTURED" if status("CAPTURE") else "NO_CHARGE"
+        if status("CAPTURE"):
+            outcome = "CAPTURED"
+        elif status("AUTHORIZE") == "UNKNOWN":
+            outcome = "NO_CHARGE"
+        else:
+            raise ValueError("No uncertain payment to reconcile")
     elif status("AUTHORIZE") != "OK" or status("VOID"):
         raise ValueError("No active authorization")
     elif action == "VOID":
@@ -102,11 +127,7 @@ def invoke(con, sale, action):
         timeout=4,
         trust_env=False,
     )
-    response.raise_for_status()
-    result = response.json()
-    if not result.get("ref") or not result.get("status"):
-        raise ValueError("Invalid provider response")
-    return result
+    return parse_response(response, action)
 
 
 def factory():
@@ -115,10 +136,17 @@ def factory():
         raise RuntimeError("Use a private provider token of at least 24 characters")
     path = os.getenv("RELAY_PROVIDER_DB") or database_path("provider.sqlite3")
     app = FastAPI(docs_url=None, openapi_url=None)
+    with closing(sqlite3.connect(path, timeout=10)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS provider_results(ref TEXT PRIMARY KEY, request TEXT, response TEXT)"
+        )
 
-    @app.get("/health")
-    def health():
-        return {"status": "ok"}
+    def check_ready():
+        with closing(sqlite3.connect(path, timeout=2)) as db:
+            db.execute("SELECT ref, request, response FROM provider_results LIMIT 0")
+
+    health.attach(app, check_ready, legacy=True)
 
     @app.post("/operations")
     def run(
@@ -138,9 +166,6 @@ def factory():
             db,
         ):
             db.execute("BEGIN IMMEDIATE")
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS provider_results(ref TEXT PRIMARY KEY, request TEXT, response TEXT)"
-            )
             try:
                 return execute(db, op)
             except ValueError as exc:

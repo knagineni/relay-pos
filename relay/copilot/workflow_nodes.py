@@ -21,10 +21,8 @@ class CopilotWorkflowNodes:
     trace: Callable
     prior_run: Callable
 
-    def explain_routing(self, intent):
+    def explain_routing(self, intent, previous):
         if intent == "followup":
-            run = self.request.previous_run
-            previous = self.prior_run(self.request.account, run) if run else None
             if not previous or (
                 previous["intent"] != "model" and classify(previous["question"]) != "model"
             ):
@@ -61,8 +59,9 @@ class CopilotWorkflowNodes:
                 "planner": "Rules",
                 "reply": "Switch to the requested account and verify access before continuing.",
             }
+        previous = None
         if self.request.previous_run and not self.request.sale:
-            previous = self.prior_run(self.request.account, self.request.previous_run)
+            previous = await self.prior_run(self.request.account, self.request.previous_run)
             if previous and previous.get("plan") and previous.get("status") in ("completed", "clarification"):
                 plan = SalesPlan.model_validate(previous["plan"])
                 if responds_to_plan(question, plan):
@@ -75,7 +74,7 @@ class CopilotWorkflowNodes:
         intent = classify(question)
         planner = "Rules"
         if not self.request.sale and intent in ("model", "followup"):
-            answer = self.explain_routing(intent)
+            answer = self.explain_routing(intent, previous)
             self.trace("Supervisor", planner + " → " + answer["intent"])
             return {**answer, "planner": planner}
         if self.request.sale:

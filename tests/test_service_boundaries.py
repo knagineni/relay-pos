@@ -1,6 +1,7 @@
 """Exercise the Commerce and Copilot HTTP contracts using in-process transports."""
 
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,7 +13,7 @@ from fastapi.testclient import TestClient
 from relay.api.workspace_app import create_app
 from relay.copilot.service_api import create_app as create_copilot
 from relay.copilot.run_history import CopilotRunHistory
-from relay.providers.order_operations import invoke
+from relay.providers.order_operations import factory as create_provider, invoke
 from relay.policies.index import Index
 from relay.commerce.ledger import CommerceLedger
 
@@ -46,6 +47,41 @@ class ServiceBoundaries(unittest.TestCase):
         self.agent_auth = {"Authorization": "Bearer " + self.commerce_token}
         self.tool_auth = {"Authorization": "Bearer " + self.copilot_token}
         self.browser_auth = ("manager", "manager-test-password")
+
+    def test_health_probes_follow_each_services_own_storage(self):
+        self.assertEqual(self.web.get("/api/store").status_code, 401)
+        self.assertEqual(self.web.get("/health/ready", headers={"Host": "wrong.test"}).status_code, 400)
+        self.assertEqual(self.web.get("/health/ready").status_code, 200)
+        self.assertEqual(self.agent.get("/health/ready").status_code, 200)
+        with self.store.tx() as db:
+            db.execute("ALTER TABLE sales RENAME TO sales_unavailable")
+        unavailable = self.web.get("/health/ready")
+        self.assertEqual(unavailable.status_code, 503)
+        self.assertEqual(unavailable.json(), {"status": "unavailable"})
+        self.assertEqual(self.web.get("/health/live").status_code, 200)
+        self.assertEqual(self.agent.get("/health/ready").status_code, 200)
+        with self.history.connect() as db:
+            db.execute("ALTER TABLE runs RENAME TO runs_unavailable")
+        self.assertEqual(self.agent.get("/health/ready").status_code, 503)
+        self.assertEqual(self.agent.get("/health/live").status_code, 200)
+
+    def test_provider_initializes_storage_and_rejects_premature_reconciliation(self):
+        path = self.store.path.with_name("provider.sqlite3")
+        with patch.dict("os.environ", RELAY_PROVIDER_DB=str(path), RELAY_PROVIDER_TOKEN=self.commerce_token):
+            with TestClient(create_provider()) as provider:
+                self.assertEqual(provider.get("/health/ready").status_code, 200)
+                operation = {"reference": "TX-EXAMPLE", "amount": 100, "scenario": "unknown"}
+                reconciled = {**operation, "action": "RECONCILE"}
+                self.assertEqual(provider.post("/operations", json=reconciled, headers=self.agent_auth).status_code, 409)
+                authorized = provider.post("/operations", json={**operation, "action": "AUTHORIZE"}, headers=self.agent_auth)
+                self.assertEqual(authorized.json()["status"], "UNKNOWN")
+                outcome = provider.post("/operations", json=reconciled, headers=self.agent_auth).json()
+                self.assertEqual(outcome["status"], "NO_CHARGE")
+                self.assertEqual(provider.post("/operations", json=reconciled, headers=self.agent_auth).json(), outcome)
+                with sqlite3.connect(path) as db:
+                    db.execute("ALTER TABLE provider_results RENAME TO provider_unavailable")
+                self.assertEqual(provider.get("/health/ready").status_code, 503)
+                self.assertEqual(provider.get("/health/live").status_code, 200)
 
     def test_proposal_stays_read_only_until_commerce_saves_it(self):
         response = self.agent.post("/internal/v1/runs", headers=self.agent_auth, json={

@@ -4,7 +4,7 @@ import { X, Check, TriangleAlert, Radio } from "lucide-react";
 import { WorkspaceDrawer, type WorkspacePanel } from "./layout/WorkspaceDrawer";
 import { WorkspaceNavigation, PageHeading, type WorkspaceTab } from "./layout/WorkspaceNavigation";
 import type { WorkspaceSnapshot, WirelessAccount, LineChange, WirelessOrder } from "./workspaceTypes";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { pendingOrderStates } from "./orders/OrderStatus";
 import { AccountVerification } from "./accounts/AccountVerification";
 import { workspaceRequest, setVerification } from "./workspaceApi";
@@ -39,14 +39,16 @@ export function App() {
   const [errorMessage, setErrorMessage] = useState("");
   const [showRuns, setShowRuns] = useState(true);
   const [onlyPending, setOnlyPending] = useState(false);
+  const storeRequest = useRef(0);
 
   const loadStore = useCallback(async (account: string) => {
+    const request = ++storeRequest.current;
     const path =
       account === DEFAULT_ACCOUNT
         ? "store"
         : "store?account=" + encodeURIComponent(account);
     const snapshot = await workspaceRequest<WorkspaceSnapshot>(path);
-    setData(snapshot);
+    if (request === storeRequest.current) setData(snapshot);
     return snapshot;
   }, []);
   const reload = useCallback(
@@ -67,7 +69,7 @@ export function App() {
   const runs = data?.traces.filter((run) => run.account === customerId) ?? [];
   const cart = useCartDraft(customerId, customer, canSell, data?.sales.length);
   const checkout = useOrderCheckout({
-    orderOpen: overlay === "order",
+    orderOpen: overlay === "order" && !busy,
     showOrder: () => setOverlay("order"),
     refreshStore: reload,
     reportError: setErrorMessage,
@@ -81,14 +83,6 @@ export function App() {
     agree(false);
     setFilter("");
   }, [agree]);
-
-  useEffect(() => {
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape" && !busy) close();
-    }
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [busy, close]);
 
   useEffect(() => {
     if (!notice) return;

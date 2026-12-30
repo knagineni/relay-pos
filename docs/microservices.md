@@ -45,6 +45,8 @@ Open `http://127.0.0.1:8026`. Sign in as `manager`, enter the code under **Verif
 
 The Copilot container uses a dedicated SQLite volume and one replica. A multi-replica deployment needs shared run storage. The two internal APIs use separate bearer credentials on private container networks. Keep those endpoints private and use encrypted service transport when deploying across hosts. The [Render preview](../README.md#deploy-a-public-preview) remains available as a single-service demo.
 
+HTTP services expose `/health/live` and `/health/ready`. Readiness returns HTTP 503 when a required dependency fails its check. Commerce checks the transaction ledger and the PostgreSQL policy index when enabled. Copilot and the synthetic provider check their own storage, and the Agent Gateway checks Commerce readiness. Commerce stays ready during a Copilot or Ollama outage so staff can continue manual checkout.
+
 ## Connect a MuleSoft sandbox
 
 Set `RELAY_MULESOFT_OPERATIONS_URL` to the full HTTPS operations endpoint and `RELAY_MULESOFT_TOKEN` to its bearer token. Configure the MuleSoft flow to accept this Relay contract.

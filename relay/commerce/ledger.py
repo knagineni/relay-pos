@@ -98,9 +98,11 @@ class CommerceLedger(Database):
             )
         return sale
 
-    def save_quote(self, draft, key, *, actor="preview", run=None, proposal_record=None):
+    def save_quote(self, draft, key, *, actor="preview", run=None, proposal_record=None, verification=None):
         """Save an expiring quote under a reusable checkout key."""
         with self.tx() as connection:
+            if verification:
+                self.validate_verification(connection, actor, draft.account, verification)
             return quotes.save_quote(
                 self, connection, draft, key, actor=actor, run=run,
                 proposal_record=proposal_record,
@@ -132,12 +134,13 @@ class CommerceLedger(Database):
                 actor, verification, executor,
             )
 
-    def prepare_order_recovery(self, sid, actor="preview", executor="local"):
+    def prepare_order_recovery(self, sid, actor="preview", executor="local", *, verification=None):
         """Resume the committed step or select the recovery action for the saved failure."""
         with self.tx() as connection:
-            return order_decisions.begin_recovery(
-                self, connection, self.read_checkout_record(connection, sid), actor, executor,
-            )
+            sale = self.read_checkout_record(connection, sid)
+            if verification:
+                self.validate_verification(connection, actor, sale["account"], verification)
+            return order_decisions.begin_recovery(self, connection, sale, actor, executor)
 
     def record_account_verification(self, con, actor, account):
         c = self.read_account(con, account)
@@ -199,15 +202,29 @@ class CommerceLedger(Database):
                     )
 
     def workspace_snapshot(self):
-        with self.tx() as con:
-            # Expire abandoned quotes without requiring another order submission.
-            for (record,) in con.execute(
-                "SELECT detail FROM sales WHERE state='AWAITING_APPROVAL'"
-            ).fetchall():
-                sale = read_record(record)
-                if sale["expires"] <= time.time():
-                    self.record_checkout_state(con, sale, "EXPIRED", "Expired before checkout.")
+        snapshot = self.read_workspace()
+        now = time.time()
+        expired = [
+            sale["id"] for sale in snapshot["sales"]
+            if sale["state"] == "AWAITING_APPROVAL" and sale["expires"] <= now
+        ]
+        if not expired:
+            return snapshot
 
+        with self.tx() as con:
+            for sid in expired:
+                # Another request may have approved or revised the quote since the snapshot.
+                sale = self.read_checkout_record(con, sid)
+                if sale["state"] == "AWAITING_APPROVAL" and sale["expires"] <= time.time():
+                    self.record_checkout_state(con, sale, "EXPIRED", "Expired before checkout.")
+        return self.read_workspace()
+
+    def read_workspace(self):
+        with self.tx(False) as con:
+            sales = [
+                read_record(r[0])
+                for r in con.execute("SELECT detail FROM sales ORDER BY ts DESC")
+            ]
             book = current_price_book()
             return {
                 "storeId": self.store_id,
@@ -232,10 +249,7 @@ class CommerceLedger(Database):
                     reg: eligible_offers(reg)
                     for reg in ("WEST", "EAST")
                 },
-                "sales": [
-                    read_record(r[0])
-                    for r in con.execute("SELECT detail FROM sales ORDER BY ts DESC")
-                ],
+                "sales": sales,
                 "traces": [
                     read_record(r[0])
                     for r in con.execute("SELECT detail FROM traces ORDER BY ts DESC LIMIT 40")

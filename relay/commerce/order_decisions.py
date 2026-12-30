@@ -24,13 +24,13 @@ def begin_checkout(store, connection, sale, revision, decision, actor, verificat
     quote = sale["quote"]
     if quote["revision"] != revision:
         raise RuleViolation("This quote changed. Review the latest price.")
+    account = sale["account"]
+    if verification:
+        store.validate_verification(connection, actor, account, verification)
     if sale["state"] != "AWAITING_APPROVAL":
         return sale
 
     sale_id = sale["id"]
-    account = sale["account"]
-    if verification:
-        store.validate_verification(connection, actor, account, verification)
     if decision == "decline":
         record_approval(connection, sale_id, revision, actor, verification, decision)
         return store.record_checkout_state(connection, sale, "CANCELLED", "Approval declined. Nothing charged.")

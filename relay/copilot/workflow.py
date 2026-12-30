@@ -108,8 +108,8 @@ async def assist(store, index, request: CopilotQuestion, *, actor="preview", ope
         elapsed_ms = round(1000 * (time.monotonic() - started_clock))
         events.append({"node": node, "detail": detail, "ms": elapsed_ms})
 
-    def prior_run(account, run):
-        previous = store.find_copilot_run(account, run)
+    async def prior_run(account, run):
+        previous = await asyncio.to_thread(store.find_copilot_run, account, run)
         if previous and previous.get("actor") == actor and started_at - previous["time"] <= CONTEXT_SECONDS:
             return previous
         return None
@@ -153,5 +153,5 @@ async def assist(store, index, request: CopilotQuestion, *, actor="preview", ope
         trace("Run", record["status"])
         record["duration_ms"] = events[-1]["ms"]
         record["tool_attempts"] = budget.attempts
-        store.record_copilot_run(record)
+        await asyncio.to_thread(store.record_copilot_run, record)
     return record

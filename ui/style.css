@@ -617,10 +617,22 @@ iframe {
 .shade {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
   background: #112b3961;
-  z-index: 5;
+}
+.shade[open] {
   display: flex;
   justify-content: flex-end;
+}
+.shade::backdrop {
+  background: transparent;
 }
 .drawer {
   width: min(470px, 100%);
@@ -902,10 +914,11 @@ summary {
   .approval {
     display: none;
   }
-  .shade,
+  .shade[open],
   .drawer,
   .drawerhead {
     width: auto;
+    height: auto;
     position: static;
     overflow: visible;
     display: block;

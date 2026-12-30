@@ -86,6 +86,11 @@ class Index:
 
         return psycopg.connect(self.dsn, connect_timeout=5)
 
+    def check_ready(self):
+        if self.mode == "postgres":
+            with self._connect() as con:
+                con.execute("SELECT generation, embedding FROM retail_bge_v1 LIMIT 0")
+
     def _sync_postgres(self):
         # A separate generation avoids mixing same-width MiniLM and BGE vectors.
         with self._connect() as con:

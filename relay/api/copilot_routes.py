@@ -7,6 +7,7 @@ from importlib.util import find_spec
 
 import httpx
 from fastapi import HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 
 from relay.copilot.ollama import MODEL, installed
 from relay.access.service_credentials import AccountScope
@@ -86,19 +87,22 @@ class Copilot:
                 503, "Copilot is unavailable. Start a manual quote or try again."
             ) from error
 
-    async def assistant(self, request: Request, body: CopilotQuestion):
-        verification = self.access.check(request, body.account, "assist")
-        scope = AccountScope(
-            store=self.store.store_id, actor=request.state.actor.name,
-            account=body.account, verification=verification,
+    def assist_scope(self, request, account):
+        verification = self.access.check(request, account, "assist")
+        if verification is None:
+            with self.store.tx(False) as connection:
+                self.store.read_account(connection, account)
+        return AccountScope(
+            store=self.store.store_id, actor=request.state.actor.name, account=account,
+            verification=verification,
         )
+
+    async def assistant(self, request: Request, body: CopilotQuestion):
+        scope = await run_in_threadpool(self.assist_scope, request, body.account)
         if not self.enabled():
             raise HTTPException(503, "Copilot disabled. Checkout remains available.")
         if not body.sale and (match := SALE_REFERENCE.search(body.question)):
             body = body.model_copy(update={"sale": match[0]})
-        with self.store.tx(write=False) as connection:
-            self.store.read_account(connection, body.account)
-
         try:
             with span("copilot.assist") as observation:
                 try:

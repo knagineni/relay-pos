@@ -14,6 +14,12 @@ services:
     volumes:
       - transactions:/data
       - embeddings:/home/relay/.cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8018/health/ready', timeout=6).close()"]
+      interval: 15s
+      timeout: 7s
+      retries: 3
+      start_period: 120s
     depends_on:
       database:
         condition: service_healthy
@@ -41,7 +47,8 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - certificates:/data
     depends_on:
-      - relay
+      relay:
+        condition: service_healthy
     restart: unless-stopped
 volumes:
   transactions:
